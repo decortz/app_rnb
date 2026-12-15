@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block contenido %}
+<div class="titulo"><h1>Usuarios</h1><a class="boton" href="{{ url_for('auth.usuario_form') }}">+ Nuevo usuario</a></div>
+<table>
+  <tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Cliente</th><th>Activo</th><th></th></tr>
+  {% for u in usuarios %}
+  <tr><td>{{ u.nombre }}</td><td>{{ u.email }}</td><td>{{ u.rol_nombre }}</td>
+      <td>{{ u.cliente.razon_social if u.cliente else '' }}</td><td>{{ 'Sí' if u.activo else 'No' }}</td>
+      <td><a href="{{ url_for('auth.usuario_form', uid=u.id) }}">Editar</a></td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

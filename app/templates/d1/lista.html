@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block contenido %}
+<div class="titulo"><h1>Órdenes de reencauche</h1>
+  <div>
+    <a class="boton sec" href="?formato=csv">CSV</a>
+    <a class="boton sec" href="?formato=xlsx">Excel</a>
+    {% if puede('d1_crear') %}<a class="boton" href="{{ url_for('ordenes.d1_nueva') }}">+ Nueva</a>{% endif %}
+  </div>
+</div>
+<table>
+  <tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Sede</th><th>Llantas</th><th>Creada por</th><th>Órdenes de producción</th></tr>
+  {% for o in ordenes %}
+  <tr>
+    <td><a href="{{ url_for('ordenes.d1_detalle', oid=o.id) }}">{{ o.consecutivo }}</a></td>
+    <td>{{ o.fecha.strftime('%Y-%m-%d') }}</td><td>{{ o.cliente.razon_social }}</td>
+    <td>{{ o.sede.nombre if o.sede else '' }}</td><td>{{ o.cantidad_total }}</td><td>{{ o.creado_por.nombre }}</td>
+    <td>{% for op in o.ordenes_produccion %}<a href="{{ url_for('ordenes.d2_detalle', oid=op.id) }}">{{ op.consecutivo }}</a> {% endfor %}</td>
+  </tr>
+  {% else %}<tr><td colspan="7">Sin órdenes.</td></tr>{% endfor %}
+</table>
+{% endblock %}

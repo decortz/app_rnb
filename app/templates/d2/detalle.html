@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block contenido %}
+<div class="titulo"><h1>Orden de producción {{ op.consecutivo }}</h1>
+  <div class="no-print">
+    <button class="sec" onclick="window.print()">Imprimir</button>
+    {% if puede('d2_editar') %}<a class="boton" href="{{ url_for('ordenes.d2_editar', oid=op.id) }}">Editar</a>{% endif %}
+  </div>
+</div>
+<dl class="datos">
+  <dt>Fecha</dt><dd>{{ op.fecha.strftime('%Y-%m-%d %H:%M') }}</dd>
+  <dt>Orden de reencauche</dt><dd>{% if puede('d1_ver') %}<a href="{{ url_for('ordenes.d1_detalle', oid=op.orden_reencauche_id) }}">{{ op.orden_reencauche.consecutivo }}</a>{% else %}{{ op.orden_reencauche.consecutivo }}{% endif %}</dd>
+  <dt>Cliente</dt><dd>{{ op.cliente }}</dd>
+  <dt>Sede / patio</dt><dd>{{ op.sede.nombre }}</dd>
+  <dt>Planta</dt><dd>{{ op.planta }}</dd>
+  <dt>Distribuidor</dt><dd>{{ op.distribuidor.nombre if op.distribuidor else '—' }}</dd>
+  <dt>Operador logístico</dt><dd>{{ op.operador.nombre }}</dd>
+  <dt>Llantas por servicio</dt><dd>{% for k, v in op.cantidad_por_servicio().items() %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>
+  <dt>Observaciones</dt><dd>{{ op.observaciones or '—' }}</dd>
+</dl>
+<h2>Llantas recibidas ({{ op.llantas|length }})</h2>
+<div class="scroll"><table>
+  <tr><th>#</th><th>Servicio</th><th>Serie</th><th>Marca carcasa</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th><th>Estado</th></tr>
+  {% for ll in op.llantas %}
+  <tr><td>{{ loop.index }}</td><td>{{ ll.tipo_servicio }}</td><td>{{ ll.serie }}</td><td>{{ ll.marca.nombre }}</td>
+      <td>{{ ll.medida.nombre }}</td><td>{{ ll.rin.nombre }}</td><td>{{ ll.banda }}</td><td><span class="estado">{{ ll.estado }}</span></td></tr>
+  {% endfor %}
+</table></div>
+{% if op.rechazos %}
+<h2>Llantas no recibidas ({{ op.rechazos|length }})</h2>
+<table>
+  <tr><th>Serie</th><th>Código</th><th>Observación</th></tr>
+  {% for r in op.rechazos %}<tr><td>{{ r.serie or '—' }}</td><td>{{ r.codigo }}</td><td>{{ r.observacion or '' }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+<h2>Firma del cliente</h2>
+<p>{{ op.firma_nombre or '—' }}</p>
+{% if op.firma_url %}<img class="firma" src="{{ op.firma_url }}" alt="firma del cliente">{% endif %}
+{% if op.foto_url %}<p><a href="{{ op.foto_url }}" target="_blank">Ver hoja firmada y sellada</a></p>{% endif %}
+{% endblock %}

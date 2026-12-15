@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block contenido %}
+<div class="titulo"><h1>{{ titulo }}</h1>
+  <div>
+    <a class="boton sec" href="?formato=csv">CSV</a>
+    <a class="boton sec" href="?formato=xlsx">Excel</a>
+    <a class="boton" href="{{ url_for('catalogos.form', clave=clave) }}">+ Nuevo</a>
+  </div>
+</div>
+<table>
+  <tr>{% for c, (etq, t, o) in campos.items() %}<th>{{ etq }}</th>{% endfor %}<th>Activo</th><th></th></tr>
+  {% for r in registros %}
+  <tr class="{{ '' if r.activo else 'inactivo' }}">
+    {% for c in campos %}<td>{{ valor(r, c) }}</td>{% endfor %}
+    <td>{{ 'Sí' if r.activo else 'No' }}</td>
+    <td><a href="{{ url_for('catalogos.form', clave=clave, rid=r.id) }}">Editar</a></td>
+  </tr>
+  {% else %}<tr><td colspan="9">Sin registros.</td></tr>{% endfor %}
+</table>
+<p><a href="{{ url_for('catalogos.indice') }}">← Catálogos</a></p>
+{% endblock %}

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Control reencauche{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+{% if current_user.is_authenticated %}
+<header class="barra no-print">
+  <a class="marca" href="{{ url_for('ordenes.inicio') }}">Control reencauche</a>
+  <nav>
+    {% if puede('d1_ver') %}<a href="{{ url_for('ordenes.d1_lista') }}">Órdenes de reencauche</a>{% endif %}
+    {% if puede('d2_ver') %}<a href="{{ url_for('ordenes.d2_lista') }}">Órdenes de producción</a>{% endif %}
+    {% if puede('catalogos') or puede('catalogos_inventario') %}<a href="{{ url_for('catalogos.indice') }}">Catálogos</a>{% endif %}
+    {% if puede('usuarios') %}<a href="{{ url_for('auth.usuarios') }}">Usuarios</a>{% endif %}
+    <a href="{{ url_for('auth.cambiar_clave') }}">{{ current_user.nombre }}</a>
+    <a href="{{ url_for('auth.logout') }}">Salir</a>
+  </nav>
+</header>
+{% endif %}
+<main>
+  {% with mensajes = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in mensajes %}<div class="aviso {{ cat }}">{{ m }}</div>{% endfor %}
+  {% endwith %}
+  {% block contenido %}{% endblock %}
+</main>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

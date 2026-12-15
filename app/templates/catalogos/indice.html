@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Catálogos (bases de datos cerradas)</h1>
+<div class="tarjetas">
+{% for clave, titulo in catalogos.items() %}<a class="tarjeta" href="{{ url_for('catalogos.lista', clave=clave) }}"><b>{{ titulo }}</b></a>{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Nueva orden de producción</h1>
+<p>Elija la orden de reencauche de la que parte la recolección.</p>
+<table>
+  <tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Sede</th><th>Llantas</th><th>OP ya creadas</th><th></th></tr>
+  {% for o in ordenes %}
+  <tr><td>{{ o.consecutivo }}</td><td>{{ o.fecha.strftime('%Y-%m-%d') }}</td><td>{{ o.cliente.razon_social }}</td>
+      <td>{{ o.sede.nombre if o.sede else '' }}</td><td>{{ o.cantidad_total }}</td><td>{{ o.ordenes_produccion|length }}</td>
+      <td><a class="boton" href="?or={{ o.id }}">Elegir</a></td></tr>
+  {% else %}<tr><td colspan="7">No hay órdenes de reencauche.</td></tr>{% endfor %}
+</table>
+{% endblock %}

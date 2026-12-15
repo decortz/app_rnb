@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% macro opciones(lista, valor) -%}
+  <option value="">—</option>
+  {% for x in lista %}<option value="{{ x.id }}" {% if valor == x.id|string %}selected{% endif %}>{{ x }}</option>{% endfor %}
+{%- endmacro %}
+{% macro fila_llanta(r) %}
+<tr>
+  <td><select name="ll_tipo[]" required><option value="">—</option>
+    {% for t in tipos %}<option {% if r.tipo == t %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
+  <td><input name="ll_serie[]" value="{{ r.serie }}" required autocapitalize="characters"></td>
+  <td><select name="ll_marca[]" required>{{ opciones(marcas, r.marca) }}</select></td>
+  <td><select name="ll_medida[]" required>{{ opciones(medidas, r.medida) }}</select></td>
+  <td><select name="ll_rin[]" required>{{ opciones(rines, r.rin) }}</select></td>
+  <td><select name="ll_banda[]" required>{{ opciones(bandas, r.banda) }}</select></td>
+  <td><button type="button" class="quitar">✕</button></td>
+</tr>
+{% endmacro %}
+{% macro fila_rechazo(r) %}
+<tr>
+  <td><input name="rz_serie[]" value="{{ r.serie }}" autocapitalize="characters"></td>
+  <td><select name="rz_codigo[]" required>{{ opciones(codigos, r.codigo) }}</select></td>
+  <td><input name="rz_obs[]" value="{{ r.obs }}"></td>
+  <td><button type="button" class="quitar">✕</button></td>
+</tr>
+{% endmacro %}
+{% set vacia = {'tipo':'','serie':'','marca':'','medida':'','rin':'','banda':''} %}
+{% set vacio_rz = {'serie':'','codigo':'','obs':''} %}
+
+{% block contenido %}
+<form method="post" class="caja ancha" enctype="multipart/form-data" id="form-op">
+  <h1>{{ 'Nueva orden de producción' if nueva else 'Editar ' + op.consecutivo }}</h1>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <dl class="datos">
+    <dt>Orden de reencauche</dt><dd>{{ orden_r.consecutivo }} ({{ orden_r.cantidad_total }} llantas: {% for it in orden_r.items %}{{ it.cantidad }} × rin {{ it.rin.nombre }}{% if not loop.last %}, {% endif %}{% endfor %})</dd>
+    <dt>Cliente</dt><dd>{{ op.cliente }}</dd>
+    {% if not nueva %}<dt>Operador</dt><dd>{{ op.operador.nombre }}</dd>{% endif %}
+  </dl>
+
+  <div class="rejilla">
+    <label>Sede / patio de recolección *
+      <select name="sede_id" required>{{ opciones(op.cliente.sedes|selectattr('activo')|list, cab.sede_id) }}</select></label>
+    <label>Planta / ciudad *
+      <select name="planta_id" required>{{ opciones(plantas, cab.planta_id) }}</select></label>
+    <label>Distribuidor (opcional)
+      <select name="distribuidor_id">{{ opciones(distribuidores, cab.distribuidor_id) }}</select></label>
+  </div>
+
+  <h2>Llantas recibidas</h2>
+  <div class="scroll"><table class="filas" id="tabla-ll">
+    <tr><th>Servicio</th><th>Serie (n° de fuego)</th><th>Marca carcasa</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th><th></th></tr>
+    {% for r in filas_ll %}{{ fila_llanta(r) }}{% endfor %}
+  </table></div>
+  <template id="fila-ll">{{ fila_llanta(vacia) }}</template>
+  <button type="button" class="sec" data-agregar="fila-ll" data-tabla="tabla-ll">+ Agregar llanta</button>
+  <button type="button" class="sec" id="copiar-ll">+ Copiar la última llanta</button>
+  <p id="conteo"></p>
+
+  <h2>Llantas no recibidas (rechazo obvio)</h2>
+  <div class="scroll"><table class="filas" id="tabla-rz">
+    <tr><th>Serie (si tiene)</th><th>Código</th><th>Observación</th><th></th></tr>
+    {% for r in filas_rz %}{{ fila_rechazo(r) }}{% endfor %}
+  </table></div>
+  <template id="fila-rz">{{ fila_rechazo(vacio_rz) }}</template>
+  <button type="button" class="sec" data-agregar="fila-rz" data-tabla="tabla-rz">+ Agregar rechazo</button>
+
+  <label>Observaciones<textarea name="observaciones">{{ cab.observaciones }}</textarea></label>
+
+  <h2>Firma del cliente</h2>
+  <label>Nombre del responsable del cliente<input name="firma_nombre" value="{{ cab.firma_nombre }}"></label>
+  {% if op.firma_url %}<p>Firma guardada:<br><img class="firma" src="{{ op.firma_url }}" alt="firma"><br><small>Firme abajo solo si desea reemplazarla.</small></p>{% endif %}
+  <canvas id="firma" class="lienzo"></canvas>
+  <input type="hidden" name="firma_data" id="firma_data">
+  <button type="button" class="sec" id="limpiar-firma">Borrar firma</button>
+
+  <label>Foto de la hoja firmada y sellada (si el cliente firma en físico)
+    <input type="file" name="foto" accept="image/*,application/pdf" capture="environment"></label>
+  {% if op.foto_url %}<p><a href="{{ op.foto_url }}" target="_blank">Ver foto guardada</a></p>{% endif %}
+
+  <button>{{ 'Crear orden de producción' if nueva else 'Guardar cambios' }}</button>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  {% if not filas_ll %}agregarFila('fila-ll', 'tabla-ll');{% endif %}
+  activarFirma('firma', 'firma_data', 'limpiar-firma', 'form-op');
+  document.getElementById('copiar-ll').addEventListener('click', () => copiarUltima('tabla-ll', 'fila-ll'));
+  function contar() {
+    const conteo = {};
+    document.querySelectorAll('[name="ll_tipo[]"]').forEach(s => { if (s.value) conteo[s.value] = (conteo[s.value] || 0) + 1; });
+    const n = document.querySelectorAll('[name="ll_tipo[]"]').length;
+    document.getElementById('conteo').textContent = n + ' llanta(s) · ' + Object.entries(conteo).map(([k, v]) => k + ': ' + v).join(' · ');
+  }
+  document.getElementById('form-op').addEventListener('change', contar);
+  document.getElementById('form-op').addEventListener('click', () => setTimeout(contar));
+  contar();
+</script>
+{% endblock %}

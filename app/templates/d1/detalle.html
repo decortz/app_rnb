@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block contenido %}
+<div class="titulo"><h1>Orden de reencauche {{ o.consecutivo }}</h1>
+  <div class="no-print">
+    <button class="sec" onclick="window.print()">Imprimir</button>
+    {% if puede('d2_crear') %}<a class="boton" href="{{ url_for('ordenes.d2_nueva', **{'or': o.id}) }}">Crear orden de producción</a>{% endif %}
+  </div>
+</div>
+<dl class="datos">
+  <dt>Fecha</dt><dd>{{ o.fecha.strftime('%Y-%m-%d %H:%M') }}</dd>
+  <dt>Creada por</dt><dd>{{ o.creado_por.nombre }} ({{ o.creado_por.rol_nombre }})</dd>
+  <dt>Cliente</dt><dd>{{ o.cliente }}</dd>
+  <dt>Sede</dt><dd>{{ o.sede.nombre if o.sede else '—' }}</dd>
+  <dt>Observaciones</dt><dd>{{ o.observaciones or '—' }}</dd>
+</dl>
+<table>
+  <tr><th>Rin</th><th>Cantidad</th></tr>
+  {% for it in o.items %}<tr><td>{{ it.rin.nombre }}</td><td>{{ it.cantidad }}</td></tr>{% endfor %}
+  <tr><th>Total</th><th>{{ o.cantidad_total }}</th></tr>
+</table>
+{% if o.ordenes_produccion %}
+<h2>Órdenes de producción</h2>
+<ul>{% for op in o.ordenes_produccion %}<li><a href="{{ url_for('ordenes.d2_detalle', oid=op.id) }}">{{ op.consecutivo }}</a> · {{ op.llantas|length }} llantas recibidas</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

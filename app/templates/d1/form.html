@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block contenido %}
+<form method="post" class="caja">
+  <h1>Nueva orden de reencauche</h1>
+  <p class="sub">Consecutivo, fecha y quien la crea se asignan automáticamente.</p>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if current_user.rol == 'cliente' %}
+    <label>Cliente<input value="{{ current_user.cliente }}" disabled></label>
+    <input type="hidden" id="cliente_id" value="{{ current_user.cliente_id }}">
+  {% else %}
+    <label>Cliente *
+      <select name="cliente_id" id="cliente_id" required><option value="">—</option>
+        {% for c in clientes %}<option value="{{ c.id }}" {% if request.form.cliente_id == c.id|string %}selected{% endif %}>{{ c }}</option>{% endfor %}
+      </select></label>
+  {% endif %}
+  <label>Sede / patio (opcional)
+    <select name="sede_id" id="sede_id" data-valor="{{ request.form.sede_id or '' }}"><option value="">—</option></select></label>
+
+  <h2>Llantas por rin</h2>
+  <table class="filas" id="tabla-items">
+    <tr><th>Rin *</th><th>Cantidad *</th><th></th></tr>
+  </table>
+  <template id="fila-item">
+    <tr>
+      <td><select name="item_rin_id[]" required><option value="">—</option>
+        {% for r in rines %}<option value="{{ r.id }}">{{ r.nombre }}</option>{% endfor %}</select></td>
+      <td><input name="item_cantidad[]" type="number" min="1" step="1" inputmode="numeric" required></td>
+      <td><button type="button" class="quitar">✕</button></td>
+    </tr>
+  </template>
+  <button type="button" class="sec" data-agregar="fila-item" data-tabla="tabla-items">+ Agregar rin</button>
+  <p>Total llantas: <b id="total">0</b></p>
+
+  <label>Observaciones<textarea name="observaciones">{{ request.form.observaciones or '' }}</textarea></label>
+  <button>Crear orden</button>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  cargarSedes('cliente_id', 'sede_id');
+  agregarFila('fila-item', 'tabla-items');
+  document.getElementById('tabla-items').addEventListener('input', () => {
+    let t = 0; document.querySelectorAll('[name="item_cantidad[]"]').forEach(i => t += parseInt(i.value || 0));
+    document.getElementById('total').textContent = t;
+  });
+</script>
+{% endblock %}

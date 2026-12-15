@@ -1,0 +1,318 @@
+from datetime import datetime
+
+from flask_login import UserMixin
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from . import db, login_manager
+
+ROLES = {
+    "admin": "Administrador",
+    "rtc": "RTC (Responsable Técnico / Comercial)",
+    "cliente": "Cliente",
+    "operador_logistico": "Operador logístico",
+    "coordinador_logistico": "Coordinador logístico",
+    "supervisor_planta": "Supervisor de planta",
+    "auxiliar_administrativo": "Auxiliar administrativo",
+    "compras_inventarios": "Costos e inventarios",
+}
+
+TIPOS_SERVICIO = ["Reencauche", "PAT"]  # PAT = Pedido de Asistencia Técnica o garantía
+
+USOS_RECHAZO = {
+    "patio": "Rechazo obvio (patio)",
+    "planta": "Rechazo en planta",
+    "ambos": "Patio y planta",
+}
+
+# Estados de cada llanta (lo que verá el cliente como avance)
+ESTADOS_LLANTA = ["Recolectada", "En planta", "Terminada", "Rechazada", "Facturada", "Entregada"]
+
+
+def ahora():
+    return datetime.now()
+
+
+class Activo:
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+
+
+# ---------------------------------------------------------------- usuarios
+
+class Usuario(UserMixin, db.Model):
+    __tablename__ = "usuarios"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(120), nullable=False)
+    email = db.Column(db.String(160), unique=True, nullable=False)
+    password_hash = db.Column(db.String(256), nullable=False)
+    rol = db.Column(db.String(40), nullable=False)
+    cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"))
+    activo = db.Column(db.Boolean, default=True, nullable=False)
+
+    cliente = db.relationship("Cliente")
+
+    def set_password(self, pwd):
+        self.password_hash = generate_password_hash(pwd)
+
+    def check_password(self, pwd):
+        return check_password_hash(self.password_hash, pwd)
+
+    @property
+    def is_active(self):
+        return self.activo
+
+    @property
+    def rol_nombre(self):
+        return ROLES.get(self.rol, self.rol)
+
+
+@login_manager.user_loader
+def cargar_usuario(user_id):
+    return db.session.get(Usuario, int(user_id))
+
+
+# ---------------------------------------------------------------- catálogos
+
+class Planta(Activo, db.Model):
+    __tablename__ = "plantas"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(120), nullable=False)
+    ciudad = db.Column(db.String(120), nullable=False)
+
+    def __str__(self):
+        return f"{self.nombre} - {self.ciudad}"
+
+
+class Distribuidor(Activo, db.Model):
+    __tablename__ = "distribuidores"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(160), nullable=False)
+
+    def __str__(self):
+        return self.nombre
+
+
+class Cliente(Activo, db.Model):
+    __tablename__ = "clientes"
+    id = db.Column(db.Integer, primary_key=True)
+    nit = db.Column(db.String(30), unique=True, nullable=False)
+    razon_social = db.Column(db.String(200), nullable=False)
+
+    sedes = db.relationship("Sede", back_populates="cliente", order_by="Sede.nombre")
+
+    def __str__(self):
+        return f"{self.razon_social} ({self.nit})"
+
+
+class Sede(Activo, db.Model):
+    __tablename__ = "sedes"
+    id = db.Column(db.Integer, primary_key=True)
+    cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
+    nombre = db.Column(db.String(160), nullable=False)
+    direccion = db.Column(db.String(200))
+    ciudad = db.Column(db.String(120))
+
+    cliente = db.relationship("Cliente", back_populates="sedes")
+
+    def __str__(self):
+        return self.nombre
+
+
+class MarcaLlanta(Activo, db.Model):
+    __tablename__ = "marcas_llanta"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(120), unique=True, nullable=False)
+
+    def __str__(self):
+        return self.nombre
+
+
+class Medida(Activo, db.Model):
+    """Ancho / alto, ej. 295/80"""
+    __tablename__ = "medidas"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(40), unique=True, nullable=False)
+
+    def __str__(self):
+        return self.nombre
+
+
+class Rin(Activo, db.Model):
+    __tablename__ = "rines"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(20), unique=True, nullable=False)
+
+    def __str__(self):
+        return self.nombre
+
+
+class Banda(Activo, db.Model):
+    __tablename__ = "bandas"
+    id = db.Column(db.Integer, primary_key=True)
+    marca = db.Column(db.String(120), nullable=False)
+    diseno = db.Column(db.String(120), nullable=False)
+    referencia = db.Column(db.String(120))
+    codigo = db.Column(db.String(60), unique=True, nullable=False)
+    ancho = db.Column(db.Numeric(8, 2))
+
+    def __str__(self):
+        return f"{self.marca} {self.diseno} ({self.codigo})"
+
+
+class DisenoOriginal(Activo, db.Model):
+    __tablename__ = "disenos_originales"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(120), unique=True, nullable=False)
+
+    def __str__(self):
+        return self.nombre
+
+
+class CodigoRechazo(Activo, db.Model):
+    """Códigos FVU y de rechazo obvio. 'uso' indica dónde se pueden elegir."""
+    __tablename__ = "codigos_rechazo"
+    id = db.Column(db.Integer, primary_key=True)
+    codigo = db.Column(db.String(30), unique=True, nullable=False)
+    descripcion = db.Column(db.String(250), nullable=False)
+    uso = db.Column(db.String(10), default="ambos", nullable=False)
+
+    def __str__(self):
+        return f"{self.codigo} - {self.descripcion}"
+
+
+class Proveedor(Activo, db.Model):
+    __tablename__ = "proveedores"
+    id = db.Column(db.Integer, primary_key=True)
+    nit = db.Column(db.String(30))
+    nombre = db.Column(db.String(200), nullable=False)
+
+    def __str__(self):
+        return self.nombre
+
+
+class MateriaPrima(Activo, db.Model):
+    __tablename__ = "materias_primas"
+    id = db.Column(db.Integer, primary_key=True)
+    nombre = db.Column(db.String(120), unique=True, nullable=False)
+    unidad = db.Column(db.String(10), default="kg", nullable=False)
+
+    def __str__(self):
+        return self.nombre
+
+
+class Parche(Activo, db.Model):
+    __tablename__ = "parches"
+    id = db.Column(db.Integer, primary_key=True)
+    referencia = db.Column(db.String(20), unique=True, nullable=False)
+
+    def __str__(self):
+        return self.referencia
+
+
+# ---------------------------------------------------------------- D1 Orden de reencauche
+
+class OrdenReencauche(db.Model):
+    __tablename__ = "ordenes_reencauche"
+    id = db.Column(db.Integer, primary_key=True)  # consecutivo
+    fecha = db.Column(db.DateTime, default=ahora, nullable=False)
+    creado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
+    sede_id = db.Column(db.Integer, db.ForeignKey("sedes.id"))
+    observaciones = db.Column(db.Text)
+
+    creado_por = db.relationship("Usuario")
+    cliente = db.relationship("Cliente")
+    sede = db.relationship("Sede")
+    items = db.relationship("OrdenReencaucheItem", cascade="all, delete-orphan",
+                            back_populates="orden")
+    ordenes_produccion = db.relationship("OrdenProduccion", back_populates="orden_reencauche")
+
+    @property
+    def cantidad_total(self):
+        return sum(i.cantidad for i in self.items)
+
+    @property
+    def consecutivo(self):
+        return f"OR-{self.id:05d}"
+
+
+class OrdenReencaucheItem(db.Model):
+    __tablename__ = "ordenes_reencauche_items"
+    id = db.Column(db.Integer, primary_key=True)
+    orden_id = db.Column(db.Integer, db.ForeignKey("ordenes_reencauche.id"), nullable=False)
+    rin_id = db.Column(db.Integer, db.ForeignKey("rines.id"), nullable=False)
+    cantidad = db.Column(db.Integer, nullable=False)
+
+    orden = db.relationship("OrdenReencauche", back_populates="items")
+    rin = db.relationship("Rin")
+
+
+# ---------------------------------------------------------------- D2 Orden de producción
+
+class OrdenProduccion(db.Model):
+    __tablename__ = "ordenes_produccion"
+    id = db.Column(db.Integer, primary_key=True)  # consecutivo
+    fecha = db.Column(db.DateTime, default=ahora, nullable=False)
+    orden_reencauche_id = db.Column(db.Integer, db.ForeignKey("ordenes_reencauche.id"),
+                                    nullable=False)
+    cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
+    sede_id = db.Column(db.Integer, db.ForeignKey("sedes.id"), nullable=False)
+    planta_id = db.Column(db.Integer, db.ForeignKey("plantas.id"), nullable=False)
+    distribuidor_id = db.Column(db.Integer, db.ForeignKey("distribuidores.id"))
+    operador_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    observaciones = db.Column(db.Text)
+    firma_nombre = db.Column(db.String(160))
+    firma_url = db.Column(db.String(500))
+    foto_url = db.Column(db.String(500))
+
+    orden_reencauche = db.relationship("OrdenReencauche", back_populates="ordenes_produccion")
+    cliente = db.relationship("Cliente")
+    sede = db.relationship("Sede")
+    planta = db.relationship("Planta")
+    distribuidor = db.relationship("Distribuidor")
+    operador = db.relationship("Usuario")
+    llantas = db.relationship("LlantaOP", cascade="all, delete-orphan",
+                              back_populates="orden", order_by="LlantaOP.id")
+    rechazos = db.relationship("RechazoObvio", cascade="all, delete-orphan",
+                               back_populates="orden", order_by="RechazoObvio.id")
+
+    @property
+    def consecutivo(self):
+        return f"OP-{self.id:05d}"
+
+    def cantidad_por_servicio(self):
+        conteo = {t: 0 for t in TIPOS_SERVICIO}
+        for ll in self.llantas:
+            conteo[ll.tipo_servicio] = conteo.get(ll.tipo_servicio, 0) + 1
+        return conteo
+
+
+class LlantaOP(db.Model):
+    """Cada llanta recibida en la orden de producción. Será la base de la ficha de trabajo."""
+    __tablename__ = "llantas_op"
+    id = db.Column(db.Integer, primary_key=True)
+    orden_id = db.Column(db.Integer, db.ForeignKey("ordenes_produccion.id"), nullable=False)
+    tipo_servicio = db.Column(db.String(20), nullable=False)
+    serie = db.Column(db.String(60), nullable=False)  # número de fuego del cliente
+    marca_id = db.Column(db.Integer, db.ForeignKey("marcas_llanta.id"), nullable=False)
+    medida_id = db.Column(db.Integer, db.ForeignKey("medidas.id"), nullable=False)
+    rin_id = db.Column(db.Integer, db.ForeignKey("rines.id"), nullable=False)
+    banda_id = db.Column(db.Integer, db.ForeignKey("bandas.id"), nullable=False)
+    estado = db.Column(db.String(20), default="Recolectada", nullable=False)
+
+    orden = db.relationship("OrdenProduccion", back_populates="llantas")
+    marca = db.relationship("MarcaLlanta")
+    medida = db.relationship("Medida")
+    rin = db.relationship("Rin")
+    banda = db.relationship("Banda")
+
+
+class RechazoObvio(db.Model):
+    __tablename__ = "rechazos_obvios"
+    id = db.Column(db.Integer, primary_key=True)
+    orden_id = db.Column(db.Integer, db.ForeignKey("ordenes_produccion.id"), nullable=False)
+    serie = db.Column(db.String(60))
+    codigo_id = db.Column(db.Integer, db.ForeignKey("codigos_rechazo.id"), nullable=False)
+    observacion = db.Column(db.String(250))
+
+    orden = db.relationship("OrdenProduccion", back_populates="rechazos")
+    codigo = db.relationship("CodigoRechazo")
