@@ -1,6 +1,10 @@
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from flask_login import UserMixin
+from sqlalchemy import DateTime, true
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.sql.functions import FunctionElement
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db, login_manager
@@ -30,12 +34,40 @@ ESTADOS_LLANTA = {
 }
 
 
+ZONA = ZoneInfo("America/Bogota")
+
+
+class AhoraColombia(FunctionElement):
+    """Valor por defecto en la base de datos: hora de Colombia también en los registros que
+    se inserten directo en Supabase (que trabaja en UTC)."""
+    type = DateTime()
+    inherit_cache = True
+
+
+@compiles(AhoraColombia, "postgresql")
+def _ahora_pg(_elemento, _compilador, **_kw):
+    return "(now() AT TIME ZONE 'America/Bogota')"
+
+
+@compiles(AhoraColombia)
+def _ahora_otro(_elemento, _compilador, **_kw):
+    return "CURRENT_TIMESTAMP"
+
+
+AHORA_SQL = AhoraColombia()
+
+
 def ahora():
-    return datetime.now()
+    """Fecha y hora de Colombia, sin importar la zona horaria del servidor."""
+    return datetime.now(ZONA).replace(tzinfo=None)
+
+
+def hoy():
+    return ahora().date()
 
 
 class Activo:
-    activo = db.Column(db.Boolean, default=True, nullable=False)
+    activo = db.Column(db.Boolean, default=True, server_default=true(), nullable=False)
 
 
 # ---------------------------------------------------------------- usuarios
@@ -48,7 +80,7 @@ class Usuario(UserMixin, db.Model):
     password_hash = db.Column(db.String(256), nullable=False)
     rol = db.Column(db.String(40), nullable=False)
     cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"))
-    activo = db.Column(db.Boolean, default=True, nullable=False)
+    activo = db.Column(db.Boolean, default=True, server_default=true(), nullable=False)
 
     cliente = db.relationship("Cliente")
 
@@ -172,6 +204,28 @@ class DisenoOriginal(Activo, db.Model):
         return self.nombre
 
 
+class CodigoFVU(Activo, db.Model):
+    """Códigos FVU de rechazo en planta (lista que se carga en Supabase)."""
+    __tablename__ = "codigos_fvu"
+    id = db.Column(db.Integer, primary_key=True)
+    codigo = db.Column(db.String(30), unique=True, nullable=False)
+    descripcion = db.Column(db.String(250), nullable=False)
+
+    def __str__(self):
+        return f"{self.codigo} - {self.descripcion}"
+
+
+class MotivoRechazoObvio(Activo, db.Model):
+    """Códigos de rechazo obvio en el patio del cliente (lista que se carga en Supabase)."""
+    __tablename__ = "motivos_rechazo_obvio"
+    id = db.Column(db.Integer, primary_key=True)
+    codigo = db.Column(db.String(30), unique=True, nullable=False)
+    descripcion = db.Column(db.String(250), nullable=False)
+
+    def __str__(self):
+        return f"{self.codigo} - {self.descripcion}"
+
+
 class PuestoTrabajo(Activo, db.Model):
     """Puestos / etapas de la planta (para indicar dónde se rechazó una llanta)."""
     __tablename__ = "puestos_trabajo"
@@ -196,7 +250,7 @@ class MateriaPrima(Activo, db.Model):
     __tablename__ = "materias_primas"
     id = db.Column(db.Integer, primary_key=True)
     nombre = db.Column(db.String(120), unique=True, nullable=False)
-    unidad = db.Column(db.String(10), default="kg", nullable=False)
+    unidad = db.Column(db.String(10), default="kg", server_default="kg", nullable=False)
 
     def __str__(self):
         return self.nombre
@@ -216,7 +270,7 @@ class Parche(Activo, db.Model):
 class OrdenReencauche(db.Model):
     __tablename__ = "ordenes_reencauche"
     id = db.Column(db.Integer, primary_key=True)  # consecutivo
-    fecha = db.Column(db.DateTime, default=ahora, nullable=False)
+    fecha = db.Column(db.DateTime, default=ahora, server_default=AHORA_SQL, nullable=False)
     creado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
     cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
     sede_id = db.Column(db.Integer, db.ForeignKey("sedes.id"))
@@ -254,7 +308,7 @@ class OrdenReencaucheItem(db.Model):
 class OrdenProduccion(db.Model):
     __tablename__ = "ordenes_produccion"
     id = db.Column(db.Integer, primary_key=True)  # consecutivo
-    fecha = db.Column(db.DateTime, default=ahora, nullable=False)
+    fecha = db.Column(db.DateTime, default=ahora, server_default=AHORA_SQL, nullable=False)
     orden_reencauche_id = db.Column(db.Integer, db.ForeignKey("ordenes_reencauche.id"),
                                     nullable=False)
     cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
@@ -300,7 +354,8 @@ class LlantaOP(db.Model):
     medida_id = db.Column(db.Integer, db.ForeignKey("medidas.id"), nullable=False)
     rin_id = db.Column(db.Integer, db.ForeignKey("rines.id"), nullable=False)
     banda_id = db.Column(db.Integer, db.ForeignKey("bandas.id"), nullable=False)
-    estado = db.Column(db.String(40), default="Recolectada", nullable=False)
+    estado = db.Column(db.String(40), default="Recolectada", server_default="Recolectada",
+                       nullable=False)
     fecha_ingreso_planta = db.Column(db.Date)
     ingreso_planta_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
     fecha_ingreso_produccion = db.Column(db.DateTime)
@@ -348,7 +403,8 @@ class FichaTrabajo(db.Model):
     codigo_fvu = db.Column(db.String(30))  # manual por ahora
     puesto_rechazo_id = db.Column(db.Integer, db.ForeignKey("puestos_trabajo.id"))
     observaciones = db.Column(db.Text)
-    fecha_finalizacion = db.Column(db.DateTime, default=ahora, nullable=False)
+    fecha_finalizacion = db.Column(db.DateTime, default=ahora, server_default=AHORA_SQL,
+                                   nullable=False)
 
     llanta = db.relationship("LlantaOP", back_populates="ficha")
     supervisor = db.relationship("Usuario")
@@ -391,3 +447,112 @@ class ConsumoParche(db.Model):
 
     ficha = db.relationship("FichaTrabajo", back_populates="parches")
     parche = db.relationship("Parche")
+
+
+# ---------------------------------------------------------------- D4 Factura (registro)
+
+class Factura(db.Model):
+    """La factura se genera en el software contable; aquí se registra para el control."""
+    __tablename__ = "facturas"
+    id = db.Column(db.Integer, primary_key=True)  # consecutivo de la app
+    numero_factura = db.Column(db.String(40), unique=True, nullable=False)  # del software contable
+    fecha_factura = db.Column(db.Date, nullable=False)
+    orden_produccion_id = db.Column(db.Integer, db.ForeignKey("ordenes_produccion.id"),
+                                    nullable=False)
+    cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
+    creado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    fecha_registro = db.Column(db.DateTime, default=ahora, server_default=AHORA_SQL,
+                               nullable=False)
+    observaciones = db.Column(db.Text)
+
+    orden = db.relationship("OrdenProduccion")
+    cliente = db.relationship("Cliente")
+    creado_por = db.relationship("Usuario")
+    llantas = db.relationship("FacturaLlanta", cascade="all, delete-orphan",
+                              back_populates="factura")
+
+    @property
+    def consecutivo(self):
+        return f"FA-{self.id:05d}"
+
+
+class FacturaLlanta(db.Model):
+    __tablename__ = "facturas_llantas"
+    id = db.Column(db.Integer, primary_key=True)
+    factura_id = db.Column(db.Integer, db.ForeignKey("facturas.id"), nullable=False)
+    llanta_id = db.Column(db.Integer, db.ForeignKey("llantas_op.id"), unique=True, nullable=False)
+    precio = db.Column(db.Numeric(14, 2))  # precio del servicio, tomado del software contable
+
+    factura = db.relationship("Factura", back_populates="llantas")
+    llanta = db.relationship("LlantaOP")
+
+
+# ---------------------------------------------------------------- D5 Documento de rechazo
+
+class DocumentoRechazo(db.Model):
+    __tablename__ = "documentos_rechazo"
+    id = db.Column(db.Integer, primary_key=True)  # consecutivo
+    orden_produccion_id = db.Column(db.Integer, db.ForeignKey("ordenes_produccion.id"),
+                                    nullable=False)
+    cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
+    creado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    fecha = db.Column(db.DateTime, default=ahora, server_default=AHORA_SQL, nullable=False)
+    observaciones = db.Column(db.Text)
+
+    orden = db.relationship("OrdenProduccion")
+    cliente = db.relationship("Cliente")
+    creado_por = db.relationship("Usuario")
+    llantas = db.relationship("DocumentoRechazoLlanta", cascade="all, delete-orphan",
+                              back_populates="documento")
+
+    @property
+    def consecutivo(self):
+        return f"DR-{self.id:05d}"
+
+
+class DocumentoRechazoLlanta(db.Model):
+    """Llantas rechazadas en planta; el código FVU sale de su ficha de trabajo."""
+    __tablename__ = "documentos_rechazo_llantas"
+    id = db.Column(db.Integer, primary_key=True)
+    documento_id = db.Column(db.Integer, db.ForeignKey("documentos_rechazo.id"), nullable=False)
+    llanta_id = db.Column(db.Integer, db.ForeignKey("llantas_op.id"), unique=True, nullable=False)
+
+    documento = db.relationship("DocumentoRechazo", back_populates="llantas")
+    llanta = db.relationship("LlantaOP")
+
+
+# ---------------------------------------------------------------- D6 Remisión
+
+class Remision(db.Model):
+    __tablename__ = "remisiones"
+    id = db.Column(db.Integer, primary_key=True)  # consecutivo
+    orden_produccion_id = db.Column(db.Integer, db.ForeignKey("ordenes_produccion.id"),
+                                    nullable=False)
+    cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
+    creado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    fecha = db.Column(db.DateTime, default=ahora, server_default=AHORA_SQL, nullable=False)
+    firma_nombre = db.Column(db.String(160))
+    firma_url = db.Column(db.String(500))
+    foto_url = db.Column(db.String(500))
+    observaciones = db.Column(db.Text)
+
+    orden = db.relationship("OrdenProduccion")
+    cliente = db.relationship("Cliente")
+    creado_por = db.relationship("Usuario")
+    llantas = db.relationship("RemisionLlanta", cascade="all, delete-orphan",
+                              back_populates="remision")
+
+    @property
+    def consecutivo(self):
+        return f"RM-{self.id:05d}"
+
+
+class RemisionLlanta(db.Model):
+    """Cada llanta entregada; su factura o documento de rechazo se toman de la llanta."""
+    __tablename__ = "remisiones_llantas"
+    id = db.Column(db.Integer, primary_key=True)
+    remision_id = db.Column(db.Integer, db.ForeignKey("remisiones.id"), nullable=False)
+    llanta_id = db.Column(db.Integer, db.ForeignKey("llantas_op.id"), unique=True, nullable=False)
+
+    remision = db.relationship("Remision", back_populates="llantas")
+    llanta = db.relationship("LlantaOP")

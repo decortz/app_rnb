@@ -7,8 +7,9 @@ from sqlalchemy.exc import IntegrityError
 
 from . import db
 from .exportar import exportar
-from .models import (Banda, Cliente, DisenoOriginal, Distribuidor, MarcaLlanta, MateriaPrima,
-                     Medida, Parche, Planta, Proveedor, PuestoTrabajo, Rin, Sede)
+from .models import (Banda, Cliente, CodigoFVU, DisenoOriginal, Distribuidor, MarcaLlanta, MateriaPrima,
+                     Medida, MotivoRechazoObvio, Parche, Planta, Proveedor, PuestoTrabajo, Rin,
+                     Sede)
 from .permisos import puede
 
 bp = Blueprint("catalogos", __name__, url_prefix="/catalogos")
@@ -37,6 +38,11 @@ CATALOGOS = {
                                  "ancho": ("Ancho (mm)", "numero", False)}),
     "disenos": ("Diseños originales de llanta", DisenoOriginal,
                 {"nombre": ("Diseño", "texto", True)}),
+    "fvu": ("Códigos FVU (rechazo en planta)", CodigoFVU,
+            {"codigo": ("Código", "texto", True), "descripcion": ("Descripción", "texto", True)}),
+    "rechazo_obvio": ("Códigos de rechazo obvio (patio)", MotivoRechazoObvio,
+                      {"codigo": ("Código", "texto", True),
+                       "descripcion": ("Descripción", "texto", True)}),
     "puestos": ("Puestos de trabajo (dónde se rechaza)", PuestoTrabajo,
                 {"nombre": ("Puesto", "texto", True)}),
     "parches": ("Parches", Parche, {"referencia": ("Referencia", "texto", True)}),

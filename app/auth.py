@@ -1,4 +1,6 @@
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+import os
+
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 
 from . import db
@@ -6,6 +8,11 @@ from .models import ROLES, Cliente, Usuario
 from .permisos import requiere
 
 bp = Blueprint("auth", __name__)
+
+
+def es_propietario(u):
+    """El usuario de ADMIN_EMAIL: dueño de la app. Ningún otro administrador lo puede modificar."""
+    return bool(u and u.email and u.email == os.environ.get("ADMIN_EMAIL", "").strip().lower())
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -47,7 +54,7 @@ def cambiar_clave():
 @login_required
 @requiere("usuarios")
 def usuarios():
-    return render_template("usuarios/lista.html",
+    return render_template("usuarios/lista.html", es_propietario=es_propietario,
                            usuarios=Usuario.query.order_by(Usuario.nombre).all())
 
 
@@ -57,12 +64,19 @@ def usuarios():
 @requiere("usuarios")
 def usuario_form(uid=None):
     u = db.session.get(Usuario, uid) if uid else Usuario()
+    if u is None:
+        abort(404)
+    if es_propietario(u) and not es_propietario(current_user):
+        abort(403)
     if request.method == "POST":
         f = request.form
         email = f["email"].strip().lower()
         otro = Usuario.query.filter_by(email=email).first()
         if otro and otro.id != u.id:
             flash("Ya existe un usuario con ese correo.", "error")
+        elif es_propietario(u) and (f["rol"] != "admin" or "activo" not in f or email != u.email):
+            flash("La cuenta del propietario debe seguir activa, como administrador y con el mismo "
+                  "correo (el correo se cambia en la variable ADMIN_EMAIL de Railway).", "error")
         elif f["rol"] not in ROLES:
             flash("Rol no válido.", "error")
         elif f["rol"] == "cliente" and not f.get("cliente_id"):

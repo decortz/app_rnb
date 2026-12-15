@@ -4,9 +4,9 @@
 <table>
   <tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Cliente</th><th>Activo</th><th></th></tr>
   {% for u in usuarios %}
-  <tr><td>{{ u.nombre }}</td><td>{{ u.email }}</td><td>{{ u.rol_nombre }}</td>
+  <tr><td>{{ u.nombre }}</td><td>{{ u.email }}</td><td>{{ u.rol_nombre }}{% if es_propietario(u) %} · <b>Propietario</b>{% endif %}</td>
       <td>{{ u.cliente.razon_social if u.cliente else '' }}</td><td>{{ 'Sí' if u.activo else 'No' }}</td>
-      <td><a href="{{ url_for('auth.usuario_form', uid=u.id) }}">Editar</a></td></tr>
+      <td>{% if not es_propietario(u) or es_propietario(current_user) %}<a href="{{ url_for('auth.usuario_form', uid=u.id) }}">Editar</a>{% endif %}</td></tr>
   {% endfor %}
 </table>
 {% endblock %}

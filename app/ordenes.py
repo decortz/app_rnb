@@ -1,12 +1,12 @@
 """D1 Orden de reencauche y D2 Orden de producción."""
-from datetime import date, datetime
+from datetime import date
 
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from . import db
 from .exportar import exportar
-from .models import (TIPOS_SERVICIO, Banda, Cliente, Distribuidor, LlantaOP,
+from .models import (TIPOS_SERVICIO, ahora, hoy, Banda, Cliente, Distribuidor, LlantaOP,
                      MarcaLlanta, Medida, OrdenProduccion, OrdenReencauche, OrdenReencaucheItem,
                      Planta, RechazoObvio, Rin, Sede)
 from .permisos import puede, requiere
@@ -374,7 +374,7 @@ def d2_editar(oid):
 def d2_detalle(oid):
     op = db.get_or_404(OrdenProduccion, oid)
     verificar_cliente(op)
-    return render_template("d2/detalle.html", op=op, hoy=date.today().isoformat())
+    return render_template("d2/detalle.html", op=op, hoy=hoy().isoformat())
 
 
 @bp.route("/ordenes-produccion/<int:oid>/movimiento", methods=["POST"])
@@ -394,7 +394,7 @@ def d2_movimiento(oid):
             dia = date.fromisoformat(request.form.get("fecha", ""))
         except ValueError:
             dia = None
-        if not dia or dia > date.today() or dia < op.fecha.date():
+        if not dia or dia > hoy() or dia < op.fecha.date():
             flash("La fecha de ingreso a planta debe estar entre la fecha de la orden y hoy.", "error")
             return redirect(url_for("ordenes.d2_detalle", oid=oid))
         previo, nuevo = "Recolectada", "Ingresó a planta"
@@ -411,7 +411,7 @@ def d2_movimiento(oid):
         if accion == "planta":
             ll.fecha_ingreso_planta, ll.ingreso_planta_por = dia, current_user
         else:
-            ll.fecha_ingreso_produccion, ll.ingreso_produccion_por = datetime.now(), current_user
+            ll.fecha_ingreso_produccion, ll.ingreso_produccion_por = ahora(), current_user
         hechas += 1
     db.session.commit()
     if hechas:

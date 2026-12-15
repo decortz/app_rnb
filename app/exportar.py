@@ -1,15 +1,16 @@
 """Descarga de cualquier lista en CSV o Excel."""
 import csv
 import io
-from datetime import datetime
 
 from flask import Response
 from openpyxl import Workbook
 
+from .models import ahora
+
 
 def exportar(filas: list[dict], nombre: str, formato: str) -> Response:
     columnas = list(filas[0].keys()) if filas else []
-    sello = datetime.now().strftime("%Y%m%d_%H%M")
+    sello = ahora().strftime("%Y%m%d_%H%M")
     if formato == "xlsx":
         wb = Workbook()
         ws = wb.active

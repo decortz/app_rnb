@@ -13,17 +13,31 @@ login_manager = LoginManager()
 csrf = CSRFProtect()
 
 
+EN_RAILWAY = any(k.startswith("RAILWAY_") for k in os.environ)
+
+
 def _database_url():
-    url = os.environ.get("DATABASE_URL", "sqlite:///local.db")
+    url = os.environ.get("DATABASE_URL", "").strip()
+    if not url:
+        if EN_RAILWAY:
+            # Sin esto la app arrancaría guardando todo en un archivo temporal de Railway
+            raise RuntimeError(
+                "Falta la variable DATABASE_URL en Railway: copie la cadena de conexión de "
+                "Supabase (Connect > Session pooler) en Variables del servicio.")
+        return "sqlite:///local.db"
     # Supabase / Railway a veces entregan "postgres://", SQLAlchemy exige "postgresql://"
-    if url.startswith("postgres://"):
-        url = url.replace("postgres://", "postgresql://", 1)
+    for prefijo in ("postgres://", "postgresql://"):
+        if url.startswith(prefijo):  # controlador psycopg 3
+            url = "postgresql+psycopg://" + url[len(prefijo):]
     return url
 
 
 def create_app():
     app = Flask(__name__)
-    app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-cambiar-en-produccion")
+    secret = os.environ.get("SECRET_KEY")
+    if not secret and EN_RAILWAY:
+        raise RuntimeError("Falta la variable SECRET_KEY en Railway.")
+    app.config["SECRET_KEY"] = secret or "dev-solo-local"
     app.config["SQLALCHEMY_DATABASE_URI"] = _database_url()
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
     app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024  # fotos de hasta 15 MB
@@ -53,5 +67,11 @@ def create_app():
 
     with app.app_context():
         init_db()
+        motor = db.engine.url
+        app.logger.warning("Base de datos: %s en %s", motor.get_backend_name(), motor.host or motor.database)
+
+    @app.route("/salud")
+    def salud():
+        return {"estado": "ok", "base_de_datos": db.engine.url.get_backend_name()}
 
     return app

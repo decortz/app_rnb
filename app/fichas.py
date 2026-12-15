@@ -1,5 +1,4 @@
 """D3 Ficha de trabajo: una por llanta, la llena el supervisor de planta al terminar."""
-from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
@@ -8,7 +7,7 @@ from flask_login import current_user, login_required
 from . import db
 from .exportar import exportar
 from .models import (Banda, ConsumoMateria, ConsumoParche, DisenoOriginal, FichaTrabajo, LlantaOP,
-                     MateriaPrima, Parche, PuestoTrabajo)
+                     MateriaPrima, Parche, PuestoTrabajo, ahora)
 from .ordenes import activos, fecha, filas, id_valido
 from .permisos import requiere
 
@@ -195,7 +194,7 @@ def nueva(llanta_id):
                 flash(e, "error")
         else:
             ficha.supervisor = current_user
-            ficha.fecha_finalizacion = datetime.now()
+            ficha.fecha_finalizacion = ahora()
             db.session.add(ficha)
             db.session.commit()
             flash(f"Ficha de trabajo {ficha.consecutivo} guardada.", "ok")

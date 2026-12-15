@@ -45,29 +45,48 @@ D4 / D5 / D6, reportes.
 **Base de datos:** al arrancar, la app crea las tablas nuevas y agrega las columnas nuevas a
 las tablas existentes. No cambia tipos ni borra columnas.
 
-## Variables de entorno
-
-Ver `.env.example`:
-
-| Variable | Qué es |
-|---|---|
-| `SECRET_KEY` | Clave larga y aleatoria para las sesiones |
-| `DATABASE_URL` | Cadena de conexión de Supabase (Project Settings > Database > Connection string > URI, modo *Session pooler*) |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Primer administrador; se crea al arrancar si no existe |
-| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | Para guardar firmas y fotos en Supabase Storage |
-| `SUPABASE_BUCKET` | Nombre del bucket (por defecto `documentos`) |
-
-Sin las variables de Supabase Storage, las firmas y fotos se guardan en el disco del
-servidor, que en Railway se borra en cada despliegue: configúrelas en producción.
-
 ## Puesta en marcha
 
-1. **Supabase:** crear el proyecto. En *Storage* crear un bucket **público** llamado
-   `documentos`. Las tablas las crea la app sola al arrancar.
-2. **Railway:** *New project > Deploy from GitHub repo* > `decortz/app_rnb`, y cargar las
-   variables de entorno. Railway usa el `Procfile` para arrancar.
-3. Entrar con `ADMIN_EMAIL` / `ADMIN_PASSWORD`, cambiar la contraseña, cargar los catálogos
-   y crear los usuarios.
+### 1. Supabase: crear las tablas
+1. Supabase > **SQL Editor** > **New query**.
+2. Pegar todo el contenido de [`docs/sql/esquema_supabase.sql`](docs/sql/esquema_supabase.sql) y dar **Run**.
+   Crea los catálogos, la tabla de usuarios y los documentos D1 a D6 con sus relaciones,
+   activa la seguridad (RLS) y carga parches y materias primas. Se puede volver a correr sin
+   borrar ni duplicar nada.
+3. **Storage** > **New bucket** > nombre `documentos`, marcado como público (firmas y fotos).
+
+Los catálogos (marcas, medidas, rines, bandas, códigos FVU, rechazo obvio, etc.) se pueden
+cargar directo en Supabase con **Table Editor > Insert > Import data from CSV**, o desde la
+app en **Catálogos**.
+
+Si se cambian los modelos de la app, se regenera el SQL con `python scripts/generar_sql.py`.
+
+### 2. Railway: variables del servicio
+En el servicio > **Variables**:
+
+| Variable | Valor |
+|---|---|
+| `DATABASE_URL` | Supabase > botón **Connect** > **Session pooler** > URI. Reemplazar `[YOUR-PASSWORD]` por la contraseña de la base de datos. Si la contraseña tiene símbolos (`@ # / ? %`), cámbiela en Supabase por una solo con letras y números. |
+| `SECRET_KEY` | Un texto largo y aleatorio (40 caracteres o más) |
+| `ADMIN_EMAIL` | El correo del propietario de la app |
+| `ADMIN_PASSWORD` | Su contraseña inicial (cámbiela después en la app) |
+| `SUPABASE_URL` | Supabase > Project Settings > API > Project URL |
+| `SUPABASE_SERVICE_KEY` | Supabase > Project Settings > API > `service_role` (secreta: solo en Railway) |
+| `SUPABASE_BUCKET` | `documentos` |
+| `TZ` | `America/Bogota` |
+
+Use el **Session pooler** y no la conexión directa: la directa solo funciona por IPv6 y
+Railway no la alcanza.
+
+Al guardar las variables, Railway vuelve a desplegar. Para comprobar: abrir
+`https://SU-URL.up.railway.app/salud` debe responder `"base_de_datos": "postgresql"`.
+Si el despliegue falla, el mensaje de error aparece en **Deployments > View logs**.
+
+### 3. Primer ingreso
+Entrar con `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Esa cuenta es la del **propietario**: ningún otro
+administrador puede modificarla ni desactivarla. Desde **Usuarios** se crean los demás, con
+su rol. Los administradores de la app editan datos desde la app; la base de datos en
+Supabase solo la maneja el propietario.
 
 ## En local
 
@@ -77,4 +96,5 @@ pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env        # sin DATABASE_URL usa un archivo SQLite local
 python wsgi.py              # http://127.0.0.1:5000
 pytest -q                   # prueba del flujo completo
+# Contra un PostgreSQL vacío: TEST_DATABASE_URL=postgresql://... pytest -q -k flujo_completo
 ```

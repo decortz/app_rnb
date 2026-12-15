@@ -13,7 +13,9 @@ PNG = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADU
 
 @pytest.fixture()
 def app(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/test.db")
+    # TEST_DATABASE_URL permite correr la prueba contra un PostgreSQL vacío
+    monkeypatch.setenv("DATABASE_URL", os.environ.get("TEST_DATABASE_URL")
+                       or f"sqlite:///{tmp_path}/test.db")
     monkeypatch.setenv("ADMIN_EMAIL", "admin@test.com")
     monkeypatch.setenv("ADMIN_PASSWORD", "clave12345")
     from app import create_app
@@ -114,7 +116,8 @@ def test_flujo_completo(app):
 
     # Movimientos de estado: ingreso a planta (con fecha) y entrega a producción
     from datetime import date
-    hoy = date.today().isoformat()
+    from app.models import hoy as hoy_col
+    hoy = hoy_col().isoformat()
     r = c.post("/ordenes-produccion/1/movimiento", data={"accion": "produccion", "llanta": ["1"]},
                follow_redirects=True)
     assert "No se movieron" in r.get_data(as_text=True)  # primero debe ingresar a planta
@@ -174,3 +177,32 @@ def test_flujo_completo(app):
     html = r.get_data(as_text=True)
     assert "actualizada" in html and "A101" not in html
     assert c.get("/ordenes-reencauche?formato=xlsx").status_code == 200
+
+
+def test_propietario_protegido(app):
+    c = app.test_client()
+    entrar(c)
+    r = c.post("/usuarios/nuevo", data={"nombre": "Otro admin", "email": "otro@t.com", "rol": "admin",
+                                        "password": "clave12345", "activo": "on"}, follow_redirects=True)
+    assert "Usuario guardado" in r.get_data(as_text=True)
+    # El propietario no puede quitarse a sí mismo el rol ni desactivarse
+    r = c.post("/usuarios/1", data={"nombre": "Yo", "email": "admin@test.com", "rol": "rtc"},
+               follow_redirects=True)
+    assert "propietario debe seguir activa" in r.get_data(as_text=True)
+    # Otro administrador no puede modificar al propietario
+    entrar(c, "otro@t.com")
+    assert c.get("/usuarios/1").status_code == 403
+    assert c.post("/usuarios/1", data={"nombre": "x", "email": "admin@test.com", "rol": "admin",
+                                       "activo": "on"}).status_code == 403
+    assert c.get("/salud").get_json()["base_de_datos"] == "sqlite"
+
+
+def test_railway_sin_base_de_datos(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT_NAME", "production")
+    monkeypatch.setenv("SECRET_KEY", "x")
+    import importlib
+    import app as paquete
+    importlib.reload(paquete)
+    with pytest.raises(RuntimeError, match="DATABASE_URL"):
+        paquete.create_app()
