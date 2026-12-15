@@ -42,3 +42,9 @@ dl.datos dt { font-weight: 600; } dl.datos dd { margin: 0; }
 img.firma { max-width: 300px; border: 1px solid #e3e7ee; background: #fff; }
 .estado { background: #eef1f5; padding: 2px 8px; border-radius: 10px; font-size: .85rem; }
 @media print { .no-print, .barra { display: none; } body { background: #fff; } }
+h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
+.servicios { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.servicio { border: 1px solid #e3e7ee; border-radius: 8px; padding: 4px 12px; }
+td.num { color: #5b6472; font-weight: 600; }
+.acciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; background: #fff; padding: 12px; border-radius: 8px; }
+.acciones .sub { margin: 12px 0 4px; }

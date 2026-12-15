@@ -3,11 +3,11 @@
   <option value="">—</option>
   {% for x in lista %}<option value="{{ x.id }}" {% if valor == x.id|string %}selected{% endif %}>{{ x }}</option>{% endfor %}
 {%- endmacro %}
-{% macro fila_llanta(r) %}
+{% macro fila_llanta(r, t) %}
 <tr>
-  <td><select name="ll_tipo[]" required><option value="">—</option>
-    {% for t in tipos %}<option {% if r.tipo == t %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></td>
-  <td><input name="ll_serie[]" value="{{ r.serie }}" required autocapitalize="characters"></td>
+  <td class="num"></td>
+  <td><input type="hidden" name="ll_tipo[]" value="{{ t }}">
+      <input name="ll_serie[]" value="{{ r.serie }}" required autocapitalize="characters"></td>
   <td><select name="ll_marca[]" required>{{ opciones(marcas, r.marca) }}</select></td>
   <td><select name="ll_medida[]" required>{{ opciones(medidas, r.medida) }}</select></td>
   <td><select name="ll_rin[]" required>{{ opciones(rines, r.rin) }}</select></td>
@@ -18,7 +18,7 @@
 {% macro fila_rechazo(r) %}
 <tr>
   <td><input name="rz_serie[]" value="{{ r.serie }}" autocapitalize="characters"></td>
-  <td><select name="rz_codigo[]" required>{{ opciones(codigos, r.codigo) }}</select></td>
+  <td><input name="rz_codigo[]" value="{{ r.codigo }}" required autocapitalize="characters"></td>
   <td><input name="rz_obs[]" value="{{ r.obs }}"></td>
   <td><button type="button" class="quitar">✕</button></td>
 </tr>
@@ -46,14 +46,30 @@
       <select name="distribuidor_id">{{ opciones(distribuidores, cab.distribuidor_id) }}</select></label>
   </div>
 
-  <h2>Llantas recibidas</h2>
-  <div class="scroll"><table class="filas" id="tabla-ll">
-    <tr><th>Servicio</th><th>Serie (n° de fuego)</th><th>Marca carcasa</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th><th></th></tr>
-    {% for r in filas_ll %}{{ fila_llanta(r) }}{% endfor %}
-  </table></div>
-  <template id="fila-ll">{{ fila_llanta(vacia) }}</template>
-  <button type="button" class="sec" data-agregar="fila-ll" data-tabla="tabla-ll">+ Agregar llanta</button>
-  <button type="button" class="sec" id="copiar-ll">+ Copiar la última llanta</button>
+  <h2>1. Servicio y cantidad de llantas</h2>
+  <div class="servicios">
+  {% for t in tipos %}
+    <div class="servicio">
+      <label class="check"><input type="checkbox" name="servicio" value="{{ t }}" id="srv-{{ t }}" {% if t in servicios %}checked{% endif %}>
+        {{ 'Reencauche' if t == 'Reencauche' else 'PAT (garantía)' }}</label>
+      <label>Cantidad de llantas
+        <input type="number" name="cant_{{ t }}" id="cant-{{ t }}" min="0" max="200" step="1" inputmode="numeric" value="{{ cant[t] }}"></label>
+    </div>
+  {% endfor %}
+  </div>
+
+  <h2>2. Datos de cada llanta</h2>
+  {% for t in tipos %}
+  <div class="bloque-servicio" id="bloque-{{ t }}">
+    <h3>{{ t }}</h3>
+    <div class="scroll"><table class="filas" id="tabla-{{ t }}">
+      <tr><th>#</th><th>Serie (n° de fuego)</th><th>Marca carcasa</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th><th></th></tr>
+      {% for r in filas_ll if r.tipo == t %}{{ fila_llanta(r, t) }}{% endfor %}
+    </table></div>
+    <template id="fila-{{ t }}">{{ fila_llanta(vacia, t) }}</template>
+    <button type="button" class="sec" data-copiar="{{ t }}">Copiar marca, medida, rin y banda de la primera llanta a las demás</button>
+  </div>
+  {% endfor %}
   <p id="conteo"></p>
 
   <h2>Llantas no recibidas (rechazo obvio)</h2>
@@ -82,17 +98,7 @@
 {% endblock %}
 {% block scripts %}
 <script>
-  {% if not filas_ll %}agregarFila('fila-ll', 'tabla-ll');{% endif %}
   activarFirma('firma', 'firma_data', 'limpiar-firma', 'form-op');
-  document.getElementById('copiar-ll').addEventListener('click', () => copiarUltima('tabla-ll', 'fila-ll'));
-  function contar() {
-    const conteo = {};
-    document.querySelectorAll('[name="ll_tipo[]"]').forEach(s => { if (s.value) conteo[s.value] = (conteo[s.value] || 0) + 1; });
-    const n = document.querySelectorAll('[name="ll_tipo[]"]').length;
-    document.getElementById('conteo').textContent = n + ' llanta(s) · ' + Object.entries(conteo).map(([k, v]) => k + ': ' + v).join(' · ');
-  }
-  document.getElementById('form-op').addEventListener('change', contar);
-  document.getElementById('form-op').addEventListener('click', () => setTimeout(contar));
-  contar();
+  activarServicios({{ tipos|tojson }});
 </script>
 {% endblock %}

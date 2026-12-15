@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% macro opciones(lista, valor) -%}
+  <option value="">—</option>
+  {% for x in lista %}<option value="{{ x.id }}" {% if valor == x.id|string %}selected{% endif %}>{{ x }}</option>{% endfor %}
+{%- endmacro %}
+{% macro fila_parche(r) %}
+<tr>
+  <td><select name="pa_parche[]" required>{{ opciones(parches, r.parche) }}</select></td>
+  <td><input name="pa_cantidad[]" type="number" min="1" step="1" inputmode="numeric" value="{{ r.cantidad }}" required></td>
+  <td><button type="button" class="quitar">✕</button></td>
+</tr>
+{% endmacro %}
+{% block contenido %}
+{% set op = llanta.orden %}
+<form method="post" class="caja ancha" id="form-ficha">
+  <h1>{{ 'Nueva ficha de trabajo' if nueva else 'Editar ficha ' + ficha.consecutivo }}</h1>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+  <h2>Datos de la orden de producción</h2>
+  <dl class="datos">
+    <dt>Orden de producción</dt><dd>{{ op.consecutivo }} · {{ op.cliente.razon_social }}</dd>
+    <dt>Serie</dt><dd>{{ llanta.serie }}</dd>
+    <dt>Marca / medida / rin</dt><dd>{{ llanta.marca.nombre }} · {{ llanta.medida.nombre }} · {{ llanta.rin.nombre }}</dd>
+    <dt>Banda solicitada</dt><dd>{{ llanta.banda }}</dd>
+    <dt>Inicio de producción</dt><dd>{{ llanta.fecha_ingreso_produccion.strftime('%Y-%m-%d %H:%M') if llanta.fecha_ingreso_produccion else '—' }}</dd>
+  </dl>
+
+  <h2>Identificación de la llanta</h2>
+  <div class="rejilla">
+    <label>Código de producto terminado solicitado *<input name="codigo_producto" value="{{ v.codigo_producto }}" required autocapitalize="characters"></label>
+    <label>Diseño original de la llanta *<select name="diseno_original_id" required>{{ opciones(disenos, v.diseno_original_id) }}</select></label>
+    <label>DOT *<input name="dot" value="{{ v.dot }}" required autocapitalize="characters"></label>
+    <label>Serial interno (consecutivo de industria) *<input name="serial" value="{{ v.serial }}" required autocapitalize="characters"></label>
+  </div>
+
+  <h2>Banda</h2>
+  <div class="rejilla">
+    <label>Código de la banda aplicada
+      <select name="banda_id" id="banda_id">
+        <option value="">—</option>
+        {% for b in bandas %}<option value="{{ b.id }}" data-ancho="{{ b.ancho or '' }}" {% if v.banda_id == b.id|string %}selected{% endif %}>{{ b }}</option>{% endfor %}
+      </select></label>
+    <label>Ancho de la banda<input id="ancho" disabled></label>
+    <label>Peso de la banda (kg)<input name="peso_banda" value="{{ v.peso_banda }}" inputmode="decimal"></label>
+    <label>Lote de la banda<input name="lote_banda" value="{{ v.lote_banda }}" autocapitalize="characters"></label>
+  </div>
+  <p class="sub" id="aviso-banda" hidden>La banda aplicada es distinta a la solicitada en la orden de producción.</p>
+
+  <h2>Consumos (kg)</h2>
+  <div class="rejilla">
+    {% for m in materias %}<label>{{ m.nombre }} ({{ m.unidad }})<input name="mat_{{ m.id }}" value="{{ v['mat_' ~ m.id] }}" inputmode="decimal"></label>{% endfor %}
+  </div>
+
+  <h3>Parches</h3>
+  <table class="filas" id="tabla-pa">
+    <tr><th>Referencia</th><th>Cantidad</th><th></th></tr>
+    {% for r in filas_pa %}{{ fila_parche(r) }}{% endfor %}
+  </table>
+  <template id="fila-pa">{{ fila_parche({'parche': '', 'cantidad': ''}) }}</template>
+  <button type="button" class="sec" data-agregar="fila-pa" data-tabla="tabla-pa">+ Agregar parche</button>
+
+  <h2>Resultado</h2>
+  <div class="servicios">
+    {% for r in resultados %}
+    <label class="check servicio"><input type="radio" name="resultado" value="{{ r }}" {% if v.resultado == r %}checked{% endif %} required>
+      {{ 'Llanta terminada' if r == 'Finalizada' else 'Rechazo' }}</label>
+    {% endfor %}
+  </div>
+  <div class="rejilla" id="datos-rechazo">
+    <label>Código FVU *<input name="codigo_fvu" value="{{ v.codigo_fvu }}" autocapitalize="characters"></label>
+    <label>Puesto donde se rechazó *<select name="puesto_rechazo_id">{{ opciones(puestos, v.puesto_rechazo_id) }}</select></label>
+  </div>
+  <label>Observaciones<textarea name="observaciones">{{ v.observaciones }}</textarea></label>
+  <p class="sub">La fecha de finalización y el supervisor se toman automáticamente al guardar.</p>
+  <button>{{ 'Guardar ficha' if nueva else 'Guardar cambios' }}</button>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+  const banda = document.getElementById('banda_id'), solicitada = '{{ llanta.banda_id }}';
+  function verBanda() {
+    const o = banda.selectedOptions[0];
+    document.getElementById('ancho').value = o && o.dataset.ancho ? o.dataset.ancho : '';
+    document.getElementById('aviso-banda').hidden = !banda.value || banda.value === solicitada;
+  }
+  function verResultado() {
+    const r = document.querySelector('[name=resultado]:checked');
+    document.getElementById('datos-rechazo').style.display = r && r.value === 'Rechazada' ? '' : 'none';
+  }
+  banda.addEventListener('change', verBanda);
+  document.querySelectorAll('[name=resultado]').forEach(x => x.addEventListener('change', verResultado));
+  verBanda(); verResultado();
+</script>
+{% endblock %}

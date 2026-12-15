@@ -7,5 +7,6 @@
   {% if puede('d2_crear') %}<a class="tarjeta" href="{{ url_for('ordenes.d2_nueva') }}"><b>Nueva orden de producción</b><span>D2 · Recolección en patio</span></a>{% endif %}
   {% if puede('d1_ver') %}<a class="tarjeta" href="{{ url_for('ordenes.d1_lista') }}"><b>Órdenes de reencauche</b><span>Consultar y descargar</span></a>{% endif %}
   {% if puede('d2_ver') %}<a class="tarjeta" href="{{ url_for('ordenes.d2_lista') }}"><b>{% if current_user.rol == 'cliente' %}Mis llantas en proceso{% else %}Órdenes de producción{% endif %}</b><span>Consultar y descargar</span></a>{% endif %}
+  {% if puede('d3_ver') %}<a class="tarjeta" href="{{ url_for('fichas.lista') }}"><b>Fichas de trabajo</b><span>D3 · Llantas en producción y resultados</span></a>{% endif %}
 </div>
 {% endblock %}

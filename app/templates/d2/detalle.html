@@ -18,13 +18,37 @@
   <dt>Observaciones</dt><dd>{{ op.observaciones or '—' }}</dd>
 </dl>
 <h2>Llantas recibidas ({{ op.llantas|length }})</h2>
+{% set mover = puede('d2_movimientos') %}
+<form method="post" action="{{ url_for('ordenes.d2_movimiento', oid=op.id) }}" id="form-mov">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <div class="scroll"><table>
-  <tr><th>#</th><th>Servicio</th><th>Serie</th><th>Marca carcasa</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th><th>Estado</th></tr>
+  <tr>{% if mover %}<th class="no-print"><input type="checkbox" id="todas" title="Marcar todas"></th>{% endif %}
+      <th>#</th><th>Servicio</th><th>Serie</th><th>Marca carcasa</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th>
+      <th>Estado</th><th>Ingreso a planta</th><th>Ingreso a producción</th><th>Ficha</th></tr>
   {% for ll in op.llantas %}
-  <tr><td>{{ loop.index }}</td><td>{{ ll.tipo_servicio }}</td><td>{{ ll.serie }}</td><td>{{ ll.marca.nombre }}</td>
-      <td>{{ ll.medida.nombre }}</td><td>{{ ll.rin.nombre }}</td><td>{{ ll.banda }}</td><td><span class="estado">{{ ll.estado }}</span></td></tr>
+  <tr>{% if mover %}<td class="no-print"><input type="checkbox" name="llanta" value="{{ ll.id }}"></td>{% endif %}
+      <td>{{ loop.index }}</td><td>{{ ll.tipo_servicio }}</td><td>{{ ll.serie }}</td><td>{{ ll.marca.nombre }}</td>
+      <td>{{ ll.medida.nombre }}</td><td>{{ ll.rin.nombre }}</td><td>{{ ll.banda }}</td>
+      <td><span class="estado">{{ ll.estado }}</span></td>
+      <td>{{ ll.fecha_ingreso_planta or '' }}</td>
+      <td>{{ ll.fecha_ingreso_produccion.strftime('%Y-%m-%d %H:%M') if ll.fecha_ingreso_produccion else '' }}</td>
+      <td>{% if ll.ficha %}{% if puede('d3_ver') %}<a href="{{ url_for('fichas.detalle', fid=ll.ficha.id) }}">{{ ll.ficha.consecutivo }}</a>{% else %}{{ ll.ficha.consecutivo }}{% endif %}{% endif %}</td></tr>
   {% endfor %}
 </table></div>
+{% if mover and op.llantas %}
+<div class="acciones no-print">
+  <div>
+    <label>Fecha de ingreso a planta<input type="date" name="fecha" value="{{ hoy }}" max="{{ hoy }}"></label>
+    <button name="accion" value="planta">Registrar ingreso a planta</button>
+  </div>
+  <div>
+    <p class="sub">Marca la fecha y hora de este momento.</p>
+    <button name="accion" value="produccion">Entregar a producción (industria)</button>
+  </div>
+</div>
+<p class="sub no-print">Marque las llantas y elija la acción.</p>
+{% endif %}
+</form>
 {% if op.rechazos %}
 <h2>Llantas no recibidas ({{ op.rechazos|length }})</h2>
 <table>
@@ -37,3 +61,7 @@
 {% if op.firma_url %}<img class="firma" src="{{ op.firma_url }}" alt="firma del cliente">{% endif %}
 {% if op.foto_url %}<p><a href="{{ op.foto_url }}" target="_blank">Ver hoja firmada y sellada</a></p>{% endif %}
 {% endblock %}
+{% block scripts %}<script>
+  const todas = document.getElementById('todas');
+  if (todas) todas.addEventListener('change', () => document.querySelectorAll('[name=llanta]').forEach(c => c.checked = todas.checked));
+</script>{% endblock %}

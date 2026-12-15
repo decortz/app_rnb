@@ -7,8 +7,8 @@ from sqlalchemy.exc import IntegrityError
 
 from . import db
 from .exportar import exportar
-from .models import (USOS_RECHAZO, Banda, Cliente, CodigoRechazo, DisenoOriginal, Distribuidor,
-                     MarcaLlanta, MateriaPrima, Medida, Parche, Planta, Proveedor, Rin, Sede)
+from .models import (Banda, Cliente, DisenoOriginal, Distribuidor, MarcaLlanta, MateriaPrima,
+                     Medida, Parche, Planta, Proveedor, PuestoTrabajo, Rin, Sede)
 from .permisos import puede
 
 bp = Blueprint("catalogos", __name__, url_prefix="/catalogos")
@@ -16,7 +16,10 @@ bp = Blueprint("catalogos", __name__, url_prefix="/catalogos")
 # campo: (etiqueta, tipo, obligatorio). Tipos: texto, numero, opciones:<dict>, cliente
 CATALOGOS = {
     "clientes": ("Clientes", Cliente, {"nit": ("NIT", "texto", True),
-                                       "razon_social": ("Razón social", "texto", True)}),
+                                       "razon_social": ("Nombre / razón social", "texto", True),
+                                       "direccion": ("Dirección", "texto", False),
+                                       "correo_contacto": ("Correo de contacto", "texto", False),
+                                       "telefono_contacto": ("Teléfono de contacto", "texto", False)}),
     "sedes": ("Sedes / patios de clientes", Sede, {"cliente_id": ("Cliente", "cliente", True),
                                                    "nombre": ("Nombre de la sede", "texto", True),
                                                    "direccion": ("Dirección", "texto", False),
@@ -34,17 +37,15 @@ CATALOGOS = {
                                  "ancho": ("Ancho (mm)", "numero", False)}),
     "disenos": ("Diseños originales de llanta", DisenoOriginal,
                 {"nombre": ("Diseño", "texto", True)}),
-    "rechazos": ("Códigos de rechazo (FVU / rechazo obvio)", CodigoRechazo,
-                 {"codigo": ("Código", "texto", True),
-                  "descripcion": ("Descripción", "texto", True),
-                  "uso": ("Se usa en", "opciones", True)}),
+    "puestos": ("Puestos de trabajo (dónde se rechaza)", PuestoTrabajo,
+                {"nombre": ("Puesto", "texto", True)}),
     "parches": ("Parches", Parche, {"referencia": ("Referencia", "texto", True)}),
     "proveedores": ("Proveedores", Proveedor, {"nit": ("NIT", "texto", False),
                                                "nombre": ("Nombre", "texto", True)}),
     "materias": ("Materias primas", MateriaPrima, {"nombre": ("Nombre", "texto", True),
                                                    "unidad": ("Unidad", "texto", True)}),
 }
-OPCIONES = {"uso": USOS_RECHAZO}
+OPCIONES = {}  # campo -> {valor: etiqueta} para listas fijas
 DE_INVENTARIO = {"proveedores", "materias"}
 
 

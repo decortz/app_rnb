@@ -12,6 +12,11 @@ PERMISOS = {
     "d1_ver": {"admin", "rtc", "cliente", "coordinador_logistico", "operador_logistico"},
     "d2_crear": {"admin", "operador_logistico", "coordinador_logistico"},
     "d2_editar": {"admin", "coordinador_logistico"},
+    "d2_movimientos": {"admin", "operador_logistico", "coordinador_logistico"},
+    "d3_crear": {"admin", "supervisor_planta"},
+    "d3_editar": {"admin", "supervisor_planta"},
+    "d3_ver": {"admin", "supervisor_planta", "coordinador_logistico", "operador_logistico",
+               "auxiliar_administrativo", "compras_inventarios", "rtc"},
     "d2_ver": {"admin", "operador_logistico", "coordinador_logistico", "cliente",
                "supervisor_planta", "auxiliar_administrativo", "compras_inventarios", "rtc"},
 }

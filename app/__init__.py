@@ -37,12 +37,14 @@ def create_app():
     from . import models  # noqa: F401
     from .auth import bp as auth_bp
     from .catalogos import bp as catalogos_bp
+    from .fichas import bp as fichas_bp
     from .ordenes import bp as ordenes_bp
     from .seed import init_db
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(catalogos_bp)
     app.register_blueprint(ordenes_bp)
+    app.register_blueprint(fichas_bp)
 
     from .permisos import puede
     from .models import ROLES, TIPOS_SERVICIO

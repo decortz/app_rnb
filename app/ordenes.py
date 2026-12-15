@@ -1,10 +1,12 @@
 """D1 Orden de reencauche y D2 Orden de producción."""
+from datetime import date, datetime
+
 from flask import Blueprint, abort, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from . import db
 from .exportar import exportar
-from .models import (TIPOS_SERVICIO, Banda, Cliente, CodigoRechazo, Distribuidor, LlantaOP,
+from .models import (TIPOS_SERVICIO, Banda, Cliente, Distribuidor, LlantaOP,
                      MarcaLlanta, Medida, OrdenProduccion, OrdenReencauche, OrdenReencaucheItem,
                      Planta, RechazoObvio, Rin, Sede)
 from .permisos import puede, requiere
@@ -152,9 +154,6 @@ def _catalogos_d2():
         medidas=activos(Medida, Medida.nombre),
         rines=activos(Rin, Rin.nombre),
         bandas=activos(Banda, Banda.marca),
-        codigos=CodigoRechazo.query.filter(CodigoRechazo.activo.is_(True),
-                                           CodigoRechazo.uso.in_(["patio", "ambos"]))
-        .order_by(CodigoRechazo.codigo).all(),
         tipos=TIPOS_SERVICIO,
     )
 
@@ -171,6 +170,19 @@ def _guardar_d2(op, nueva):
         errores.append("Seleccione la planta / ciudad.")
     distribuidor = id_valido(Distribuidor, f.get("distribuidor_id")) if f.get("distribuidor_id") else None
 
+    # Paso 1: servicios y cantidad de llantas de cada uno
+    servicios = [t for t in f.getlist("servicio") if t in TIPOS_SERVICIO]
+    cantidades = {}
+    if not servicios:
+        errores.append("Elija el servicio: Reencauche, PAT o los dos.")
+    for t in servicios:
+        try:
+            cantidades[t] = int(f.get(f"cant_{t}", ""))
+        except ValueError:
+            cantidades[t] = -1
+        if cantidades[t] < 0:
+            errores.append(f"Indique la cantidad de llantas de {t} (0 o más).")
+
     llantas, series = [], set()
     for i, r in enumerate(filas("ll", ["tipo", "serie", "marca", "medida", "rin", "banda"]), 1):
         refs = dict(marca=id_valido(MarcaLlanta, r["marca"]), medida=id_valido(Medida, r["medida"]),
@@ -184,13 +196,25 @@ def _guardar_d2(op, nueva):
         series.add(r["serie"].upper())
         llantas.append(dict(tipo_servicio=r["tipo"], serie=r["serie"].upper(), **refs))
 
+    for t in servicios:
+        n = sum(1 for d in llantas if d["tipo_servicio"] == t)
+        if cantidades.get(t, -1) >= 0 and n != cantidades[t]:
+            errores.append(f"{t}: indicó {cantidades[t]} llanta(s) pero hay {n} con datos completos.")
+    if any(d["tipo_servicio"] not in servicios for d in llantas):
+        errores.append("Hay llantas de un servicio que no está seleccionado.")
+
+    # No se puede quitar una llanta que ya avanzó en el proceso
+    nuevas_series = {d["serie"] for d in llantas}
+    for ll in op.llantas:
+        if ll.serie not in nuevas_series and ll.estado != "Recolectada":
+            errores.append(f"La llanta {ll.serie} ya está en estado '{ll.estado}' y no se puede quitar.")
+
     rechazos = []
     for i, r in enumerate(filas("rz", ["serie", "codigo", "obs"]), 1):
-        codigo = id_valido(CodigoRechazo, r["codigo"])
-        if not codigo:
-            errores.append(f"Rechazo {i}: elija el código de rechazo.")
+        if not r["codigo"]:
+            errores.append(f"Rechazo {i}: escriba el código de rechazo.")
             continue
-        rechazos.append(RechazoObvio(serie=r["serie"].upper() or None, codigo=codigo,
+        rechazos.append(RechazoObvio(serie=r["serie"].upper() or None, codigo=r["codigo"].upper(),
                                      observacion=r["obs"] or None))
 
     if not llantas and not rechazos:
@@ -241,6 +265,8 @@ def _valores_form(op):
     if request.method == "POST":
         cab = {k: f.get(k, "") for k in ("sede_id", "planta_id", "distribuidor_id",
                                           "observaciones", "firma_nombre")}
+        servicios = f.getlist("servicio")
+        cant = {t: f.get(f"cant_{t}", "") for t in TIPOS_SERVICIO}
         ll = filas("ll", ["tipo", "serie", "marca", "medida", "rin", "banda"])
         rz = filas("rz", ["serie", "codigo", "obs"])
     else:
@@ -249,12 +275,15 @@ def _valores_form(op):
                "observaciones": op.observaciones or "", "firma_nombre": op.firma_nombre or ""}
         ll = [dict(tipo=x.tipo_servicio, serie=x.serie, marca=x.marca_id, medida=x.medida_id,
                    rin=x.rin_id, banda=x.banda_id) for x in op.llantas]
-        rz = [dict(serie=x.serie or "", codigo=x.codigo_id, obs=x.observacion or "")
+        rz = [dict(serie=x.serie or "", codigo=x.codigo, obs=x.observacion or "")
               for x in op.rechazos]
+        conteo = op.cantidad_por_servicio()
+        servicios = [t for t, n in conteo.items() if n]
+        cant = {t: (str(n) if n else "") for t, n in conteo.items()}
     cab = {k: str(v) for k, v in cab.items()}
     ll = [{k: str(v) for k, v in r.items()} for r in ll]
     rz = [{k: str(v) for k, v in r.items()} for r in rz]
-    return {"cab": cab, "filas_ll": ll, "filas_rz": rz}
+    return {"cab": cab, "filas_ll": ll, "filas_rz": rz, "servicios": servicios, "cant": cant}
 
 
 @bp.route("/ordenes-produccion")
@@ -279,12 +308,17 @@ def d2_lista():
                               "Serie": ll.serie, "Marca carcasa": ll.marca.nombre,
                               "Medida": ll.medida.nombre, "Rin": ll.rin.nombre,
                               "Banda solicitada": str(ll.banda), "Estado": ll.estado,
+                              "Ingreso a planta": ll.fecha_ingreso_planta or "",
+                              "Ingreso a producción": fecha(ll.fecha_ingreso_produccion),
+                              "Ficha de trabajo": ll.ficha.consecutivo if ll.ficha else "",
                               "Código rechazo": "", "Observación": ""})
             for rz in o.rechazos:
                 datos.append({**base, "Registro": "Rechazo obvio", "Servicio": "",
                               "Serie": rz.serie or "", "Marca carcasa": "", "Medida": "",
                               "Rin": "", "Banda solicitada": "", "Estado": "Rechazada en patio",
-                              "Código rechazo": str(rz.codigo), "Observación": rz.observacion or ""})
+                              "Ingreso a planta": "", "Ingreso a producción": "",
+                              "Ficha de trabajo": "",
+                              "Código rechazo": rz.codigo, "Observación": rz.observacion or ""})
         return exportar(datos, "ordenes_produccion", formato)
     return render_template("d2/lista.html", ordenes=ordenes)
 
@@ -340,7 +374,55 @@ def d2_editar(oid):
 def d2_detalle(oid):
     op = db.get_or_404(OrdenProduccion, oid)
     verificar_cliente(op)
-    return render_template("d2/detalle.html", op=op)
+    return render_template("d2/detalle.html", op=op, hoy=date.today().isoformat())
+
+
+@bp.route("/ordenes-produccion/<int:oid>/movimiento", methods=["POST"])
+@login_required
+@requiere("d2_movimientos")
+def d2_movimiento(oid):
+    """Ingreso a planta (con fecha) o entrega a producción de las llantas marcadas."""
+    op = db.get_or_404(OrdenProduccion, oid)
+    accion = request.form.get("accion")
+    ids = {int(x) for x in request.form.getlist("llanta") if x.isdigit()}
+    elegidas = [ll for ll in op.llantas if ll.id in ids]
+    if not elegidas:
+        flash("Marque al menos una llanta.", "error")
+        return redirect(url_for("ordenes.d2_detalle", oid=oid))
+    if accion == "planta":
+        try:
+            dia = date.fromisoformat(request.form.get("fecha", ""))
+        except ValueError:
+            dia = None
+        if not dia or dia > date.today() or dia < op.fecha.date():
+            flash("La fecha de ingreso a planta debe estar entre la fecha de la orden y hoy.", "error")
+            return redirect(url_for("ordenes.d2_detalle", oid=oid))
+        previo, nuevo = "Recolectada", "Ingresó a planta"
+    elif accion == "produccion":
+        previo, nuevo = "Ingresó a planta", "Ingresó a producción"
+    else:
+        abort(400)
+    hechas, omitidas = 0, []
+    for ll in elegidas:
+        if ll.estado != previo:
+            omitidas.append(ll.serie)
+            continue
+        ll.estado = nuevo
+        if accion == "planta":
+            ll.fecha_ingreso_planta, ll.ingreso_planta_por = dia, current_user
+        else:
+            ll.fecha_ingreso_produccion, ll.ingreso_produccion_por = datetime.now(), current_user
+        hechas += 1
+    db.session.commit()
+    if hechas:
+        flash(f"{hechas} llanta(s) pasaron a '{nuevo}'.", "ok")
+    if omitidas:
+        flash(f"No se movieron (deben estar en '{previo}'): {', '.join(omitidas)}", "error")
+    return redirect(url_for("ordenes.d2_detalle", oid=oid))
+
+
+def fecha(v):
+    return v.strftime("%Y-%m-%d %H:%M") if v else ""
 
 
 @bp.app_errorhandler(403)

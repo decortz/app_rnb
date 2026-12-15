@@ -18,14 +18,16 @@ ROLES = {
 
 TIPOS_SERVICIO = ["Reencauche", "PAT"]  # PAT = Pedido de Asistencia Técnica o garantía
 
-USOS_RECHAZO = {
-    "patio": "Rechazo obvio (patio)",
-    "planta": "Rechazo en planta",
-    "ambos": "Patio y planta",
+# Estados de cada llanta (lo que ve el cliente como avance) y el documento que los marca
+ESTADOS_LLANTA = {
+    "Recolectada": "D2 Orden de producción",
+    "Ingresó a planta": "Operador logístico registra la fecha",
+    "Ingresó a producción": "Operador logístico entrega a industria",
+    "Finalizada": "D3 Ficha de trabajo",
+    "Rechazada": "D3 Ficha de trabajo",
+    "En proceso de facturación": "D4 Factura",
+    "En proceso de entrega": "D5 / D6",
 }
-
-# Estados de cada llanta (lo que verá el cliente como avance)
-ESTADOS_LLANTA = ["Recolectada", "En planta", "Terminada", "Rechazada", "Facturada", "Entregada"]
 
 
 def ahora():
@@ -96,6 +98,9 @@ class Cliente(Activo, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     nit = db.Column(db.String(30), unique=True, nullable=False)
     razon_social = db.Column(db.String(200), nullable=False)
+    direccion = db.Column(db.String(200))
+    correo_contacto = db.Column(db.String(160))
+    telefono_contacto = db.Column(db.String(40))
 
     sedes = db.relationship("Sede", back_populates="cliente", order_by="Sede.nombre")
 
@@ -167,16 +172,14 @@ class DisenoOriginal(Activo, db.Model):
         return self.nombre
 
 
-class CodigoRechazo(Activo, db.Model):
-    """Códigos FVU y de rechazo obvio. 'uso' indica dónde se pueden elegir."""
-    __tablename__ = "codigos_rechazo"
+class PuestoTrabajo(Activo, db.Model):
+    """Puestos / etapas de la planta (para indicar dónde se rechazó una llanta)."""
+    __tablename__ = "puestos_trabajo"
     id = db.Column(db.Integer, primary_key=True)
-    codigo = db.Column(db.String(30), unique=True, nullable=False)
-    descripcion = db.Column(db.String(250), nullable=False)
-    uso = db.Column(db.String(10), default="ambos", nullable=False)
+    nombre = db.Column(db.String(120), unique=True, nullable=False)
 
     def __str__(self):
-        return f"{self.codigo} - {self.descripcion}"
+        return self.nombre
 
 
 class Proveedor(Activo, db.Model):
@@ -297,9 +300,16 @@ class LlantaOP(db.Model):
     medida_id = db.Column(db.Integer, db.ForeignKey("medidas.id"), nullable=False)
     rin_id = db.Column(db.Integer, db.ForeignKey("rines.id"), nullable=False)
     banda_id = db.Column(db.Integer, db.ForeignKey("bandas.id"), nullable=False)
-    estado = db.Column(db.String(20), default="Recolectada", nullable=False)
+    estado = db.Column(db.String(40), default="Recolectada", nullable=False)
+    fecha_ingreso_planta = db.Column(db.Date)
+    ingreso_planta_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
+    fecha_ingreso_produccion = db.Column(db.DateTime)
+    ingreso_produccion_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"))
 
     orden = db.relationship("OrdenProduccion", back_populates="llantas")
+    ingreso_planta_por = db.relationship("Usuario", foreign_keys=[ingreso_planta_por_id])
+    ingreso_produccion_por = db.relationship("Usuario", foreign_keys=[ingreso_produccion_por_id])
+    ficha = db.relationship("FichaTrabajo", back_populates="llanta", uselist=False)
     marca = db.relationship("MarcaLlanta")
     medida = db.relationship("Medida")
     rin = db.relationship("Rin")
@@ -311,8 +321,73 @@ class RechazoObvio(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     orden_id = db.Column(db.Integer, db.ForeignKey("ordenes_produccion.id"), nullable=False)
     serie = db.Column(db.String(60))
-    codigo_id = db.Column(db.Integer, db.ForeignKey("codigos_rechazo.id"), nullable=False)
+    codigo = db.Column(db.String(30), nullable=False)  # manual por ahora; luego lista de Supabase
     observacion = db.Column(db.String(250))
 
     orden = db.relationship("OrdenProduccion", back_populates="rechazos")
-    codigo = db.relationship("CodigoRechazo")
+
+
+# ---------------------------------------------------------------- D3 Ficha de trabajo
+
+class FichaTrabajo(db.Model):
+    """Una por llanta. La llena el supervisor de planta al terminar la producción."""
+    __tablename__ = "fichas_trabajo"
+    id = db.Column(db.Integer, primary_key=True)  # consecutivo
+    llanta_id = db.Column(db.Integer, db.ForeignKey("llantas_op.id"), unique=True, nullable=False)
+    supervisor_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    codigo_producto = db.Column(db.String(60), nullable=False)  # producto terminado solicitado
+    diseno_original_id = db.Column(db.Integer, db.ForeignKey("disenos_originales.id"),
+                                   nullable=False)
+    dot = db.Column(db.String(30), nullable=False)
+    serial = db.Column(db.String(60), nullable=False)  # consecutivo interno de industria
+    banda_id = db.Column(db.Integer, db.ForeignKey("bandas.id"))  # banda realmente aplicada
+    ancho_banda = db.Column(db.Numeric(8, 2))  # copiado de la banda al guardar
+    peso_banda = db.Column(db.Numeric(8, 3))  # kg
+    lote_banda = db.Column(db.String(60))
+    resultado = db.Column(db.String(20), nullable=False)  # Finalizada / Rechazada
+    codigo_fvu = db.Column(db.String(30))  # manual por ahora
+    puesto_rechazo_id = db.Column(db.Integer, db.ForeignKey("puestos_trabajo.id"))
+    observaciones = db.Column(db.Text)
+    fecha_finalizacion = db.Column(db.DateTime, default=ahora, nullable=False)
+
+    llanta = db.relationship("LlantaOP", back_populates="ficha")
+    supervisor = db.relationship("Usuario")
+    diseno_original = db.relationship("DisenoOriginal")
+    banda = db.relationship("Banda")
+    puesto_rechazo = db.relationship("PuestoTrabajo")
+    consumos = db.relationship("ConsumoMateria", cascade="all, delete-orphan",
+                               back_populates="ficha")
+    parches = db.relationship("ConsumoParche", cascade="all, delete-orphan",
+                              back_populates="ficha")
+
+    @property
+    def consecutivo(self):
+        return f"FT-{self.id:05d}"
+
+    def vidas_previas(self):
+        """Cuántas fichas anteriores tiene el mismo serial (reencauches previos)."""
+        return FichaTrabajo.query.filter(FichaTrabajo.serial == self.serial,
+                                         FichaTrabajo.id != self.id,
+                                         FichaTrabajo.resultado == "Finalizada").count()
+
+
+class ConsumoMateria(db.Model):
+    __tablename__ = "consumos_materia"
+    id = db.Column(db.Integer, primary_key=True)
+    ficha_id = db.Column(db.Integer, db.ForeignKey("fichas_trabajo.id"), nullable=False)
+    materia_id = db.Column(db.Integer, db.ForeignKey("materias_primas.id"), nullable=False)
+    kg = db.Column(db.Numeric(8, 3), nullable=False)
+
+    ficha = db.relationship("FichaTrabajo", back_populates="consumos")
+    materia = db.relationship("MateriaPrima")
+
+
+class ConsumoParche(db.Model):
+    __tablename__ = "consumos_parche"
+    id = db.Column(db.Integer, primary_key=True)
+    ficha_id = db.Column(db.Integer, db.ForeignKey("fichas_trabajo.id"), nullable=False)
+    parche_id = db.Column(db.Integer, db.ForeignKey("parches.id"), nullable=False)
+    cantidad = db.Column(db.Integer, nullable=False)
+
+    ficha = db.relationship("FichaTrabajo", back_populates="parches")
+    parche = db.relationship("Parche")

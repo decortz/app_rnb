@@ -66,3 +66,60 @@ function activarFirma(canvasId, inputId, limpiarId, formId) {
   });
   ajustar();
 }
+
+// D2: primero se eligen los servicios y la cantidad; luego aparece una fila por llanta
+function activarServicios(tipos) {
+  function tabla(t) { return document.getElementById('tabla-' + t).querySelector('tbody'); }
+  function filas(t) { return [...tabla(t).querySelectorAll('tr')].filter(tr => tr.querySelector('td')); }
+  function numerar(t) { filas(t).forEach((tr, i) => tr.querySelector('.num').textContent = i + 1); }
+  function sincronizar(t) {
+    const activo = document.getElementById('srv-' + t).checked;
+    const cant = document.getElementById('cant-' + t);
+    const bloque = document.getElementById('bloque-' + t);
+    cant.disabled = !activo; cant.required = activo;
+    bloque.style.display = activo ? '' : 'none';
+    bloque.querySelectorAll('input, select').forEach(c => c.disabled = !activo);
+    if (!activo) { contar(); return; }
+    const n = Math.max(0, Math.min(200, parseInt(cant.value || 0)));
+    let actuales = filas(t);
+    while (actuales.length < n) {
+      const fila = document.getElementById('fila-' + t).content.firstElementChild.cloneNode(true);
+      tabla(t).appendChild(fila); actuales = filas(t);
+    }
+    // Solo se quitan filas vacías del final, para no borrar datos digitados
+    while (actuales.length > n) {
+      const ultima = actuales[actuales.length - 1];
+      const conDatos = [...ultima.querySelectorAll('input:not([type=hidden]), select')].some(c => c.value);
+      if (conDatos && !confirm('La llanta ' + actuales.length + ' de ' + t + ' tiene datos. ¿Quitarla?')) {
+        cant.value = actuales.length; break;
+      }
+      ultima.remove(); actuales = filas(t);
+    }
+    numerar(t); contar();
+  }
+  function contar() {
+    const partes = tipos.filter(t => document.getElementById('srv-' + t).checked)
+      .map(t => t + ': ' + filas(t).length);
+    document.getElementById('conteo').textContent = partes.length ? 'Total por servicio · ' + partes.join(' · ') : '';
+  }
+  tipos.forEach(t => {
+    document.getElementById('srv-' + t).addEventListener('change', () => sincronizar(t));
+    document.getElementById('cant-' + t).addEventListener('input', () => sincronizar(t));
+    tabla(t).addEventListener('click', e => {
+      if (!e.target.classList.contains('quitar')) return;
+      e.stopPropagation();
+      e.target.closest('tr').remove();
+      document.getElementById('cant-' + t).value = filas(t).length;
+      numerar(t); contar();
+    });
+    sincronizar(t);
+  });
+  document.addEventListener('click', e => {
+    const t = e.target.dataset && e.target.dataset.copiar;
+    if (!t) return;
+    const fs = filas(t);
+    if (!fs.length) return;
+    const origen = fs[0].querySelectorAll('select');
+    fs.slice(1).forEach(tr => tr.querySelectorAll('select').forEach((s, i) => s.value = origen[i].value));
+  });
+}

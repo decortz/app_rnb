@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block contenido %}
+<div class="titulo"><h1>Ficha de trabajo {{ ficha.consecutivo }}</h1>
+  <div class="no-print">
+    <button class="sec" onclick="window.print()">Imprimir</button>
+    {% if puede('d3_editar') and ll.estado in ['Finalizada', 'Rechazada'] %}<a class="boton" href="{{ url_for('fichas.editar', fid=ficha.id) }}">Editar</a>{% endif %}
+  </div>
+</div>
+{% set vidas = ficha.vidas_previas() %}
+{% if vidas %}<div class="aviso ok">El serial {{ ficha.serial }} tiene {{ vidas }} reencauche(s) anterior(es) finalizado(s).</div>{% endif %}
+<dl class="datos">
+  <dt>Resultado</dt><dd><span class="estado">{{ ficha.resultado }}</span>{% if ficha.codigo_fvu %} · FVU {{ ficha.codigo_fvu }} · Puesto: {{ ficha.puesto_rechazo.nombre }}{% endif %}</dd>
+  <dt>Orden de producción</dt><dd><a href="{{ url_for('ordenes.d2_detalle', oid=op.id) }}">{{ op.consecutivo }}</a> · {{ op.cliente.razon_social }}</dd>
+  <dt>Serie</dt><dd>{{ ll.serie }}</dd>
+  <dt>Marca / medida / rin</dt><dd>{{ ll.marca.nombre }} · {{ ll.medida.nombre }} · {{ ll.rin.nombre }}</dd>
+  <dt>Banda solicitada</dt><dd>{{ ll.banda }}</dd>
+  <dt>Código producto terminado</dt><dd>{{ ficha.codigo_producto }}</dd>
+  <dt>Diseño original</dt><dd>{{ ficha.diseno_original.nombre }}</dd>
+  <dt>DOT</dt><dd>{{ ficha.dot }}</dd>
+  <dt>Serial interno</dt><dd>{{ ficha.serial }}</dd>
+  <dt>Banda aplicada</dt><dd>{{ ficha.banda or '—' }}{% if ficha.banda and ficha.banda_id != ll.banda_id %} <b>(distinta a la solicitada)</b>{% endif %}</dd>
+  <dt>Ancho / peso / lote</dt><dd>{{ ficha.ancho_banda or '—' }} · {{ ficha.peso_banda or '—' }} kg · {{ ficha.lote_banda or '—' }}</dd>
+  <dt>Inicio de producción</dt><dd>{{ ll.fecha_ingreso_produccion.strftime('%Y-%m-%d %H:%M') if ll.fecha_ingreso_produccion else '—' }}</dd>
+  <dt>Finalización</dt><dd>{{ ficha.fecha_finalizacion.strftime('%Y-%m-%d %H:%M') }}</dd>
+  <dt>Supervisor</dt><dd>{{ ficha.supervisor.nombre }}</dd>
+  <dt>Observaciones</dt><dd>{{ ficha.observaciones or '—' }}</dd>
+</dl>
+<h2>Consumos</h2>
+<table>
+  <tr><th>Materia prima</th><th>kg</th></tr>
+  {% for c in ficha.consumos %}<tr><td>{{ c.materia.nombre }}</td><td>{{ c.kg }}</td></tr>{% else %}<tr><td colspan="2">Sin consumos registrados.</td></tr>{% endfor %}
+</table>
+<table>
+  <tr><th>Parche</th><th>Cantidad</th></tr>
+  {% for c in ficha.parches %}<tr><td>{{ c.parche.referencia }}</td><td>{{ c.cantidad }}</td></tr>{% else %}<tr><td colspan="2">Sin parches.</td></tr>{% endfor %}
+</table>
+{% endblock %}
