@@ -136,7 +136,9 @@ def create_app():
             except Exception as e:  # noqa: BLE001
                 db.session.rollback()
                 texto = _ocultar(f"{type(e).__name__}: {e}", motor).splitlines()[0][:300]
-                problemas.append(f"No se pudo conectar a la base de datos: {texto}. {_pista(texto)}")
+                problemas.append(f"No se pudo conectar a la base de datos (usuario '{motor.username}', "
+                                 f"servidor '{motor.host}', puerto {motor.port}): {texto}. "
+                                 f"{_pista(texto)}")
     for p in problemas:
         app.logger.error("CONFIGURACIÓN: %s", p)
     app.config["PROBLEMAS"] = problemas
