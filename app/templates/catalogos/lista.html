@@ -7,16 +7,19 @@
     <a class="boton" href="{{ url_for('catalogos.form', clave=clave) }}">+ Nuevo</a>
   </div>
 </div>
-<table>
-  <tr>{% for c, (etq, t, o) in campos.items() %}<th>{{ etq }}</th>{% endfor %}<th>Activo</th><th></th></tr>
+<p class="sub">{{ registros|length }} registro(s).</p>
+<div class="scroll"><table>
+  <tr>{% for c, (etq, t, o) in campos.items() %}<th>{{ etq }}</th>{% endfor %}<th></th></tr>
   {% for r in registros %}
-  <tr class="{{ '' if r.activo else 'inactivo' }}">
-    {% for c in campos %}<td>{{ valor(r, c) }}</td>{% endfor %}
-    <td>{{ 'Sí' if r.activo else 'No' }}</td>
-    <td><a href="{{ url_for('catalogos.form', clave=clave, rid=r.id) }}">Editar</a></td>
+  <tr>
+    {% for c in campos %}<td>{{ r[c] if r[c] is not none else '' }}</td>{% endfor %}
+    <td class="acciones-fila">
+      <a href="{{ url_for('catalogos.form', clave=clave, rid=pk(r)) }}">Editar</a>
+      <form method="post" action="{{ url_for('catalogos.borrar', clave=clave, rid=pk(r)) }}" onsubmit="return confirm('¿Borrar este registro?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="quitar">Borrar</button></form>
+    </td>
   </tr>
   {% else %}<tr><td colspan="9">Sin registros.</td></tr>{% endfor %}
-</table>
-{% if clave == 'clientes' %}<p>Cada cliente necesita al menos una sede / patio: <a href="{{ url_for('catalogos.lista', clave='sedes') }}">Sedes de clientes</a>.</p>{% endif %}
+</table></div>
 <p><a href="{{ url_for('catalogos.indice') }}">← Catálogos</a></p>
 {% endblock %}

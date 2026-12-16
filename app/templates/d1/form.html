@@ -1,30 +1,31 @@
 {% extends "base.html" %}
 {% block contenido %}
 <form method="post" class="caja">
-  <h1>Nueva orden de reencauche</h1>
+  <h1>Nueva orden de reencauche (D1)</h1>
   <p class="sub">Consecutivo, fecha y quien la crea se asignan automáticamente.</p>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  {% if current_user.rol != 'cliente' %}{% if not clientes %}<div class="aviso error">No hay clientes creados. {% if puede('catalogos') %}<a href="{{ url_for('catalogos.form', clave='clientes') }}">Crear el primer cliente</a> y luego sus <a href="{{ url_for('catalogos.form', clave='sedes') }}">sedes</a>.{% else %}Pida al administrador que los cree.{% endif %}</div>{% endif %}{% endif %}
   {% if current_user.rol == 'cliente' %}
     <label>Cliente<input value="{{ current_user.cliente }}" disabled></label>
     <input type="hidden" id="cliente_id" value="{{ current_user.cliente_id }}">
   {% else %}
+    {% if not clientes %}<div class="aviso error">No hay clientes creados. {% if puede('catalogos') %}<a href="{{ url_for('catalogos.cliente_form') }}">Crear el primer cliente</a>.{% endif %}</div>{% endif %}
     <label>Cliente *
       <select name="cliente_id" id="cliente_id" required><option value="">—</option>
         {% for c in clientes %}<option value="{{ c.id }}" {% if request.form.cliente_id == c.id|string %}selected{% endif %}>{{ c }}</option>{% endfor %}
       </select></label>
   {% endif %}
   <label>Sede / patio (opcional)
-    <select name="sede_id" id="sede_id" data-valor="{{ request.form.sede_id or '' }}"><option value="">—</option></select></label>
+    <select name="sede" id="sede" data-valor="{{ request.form.sede or '' }}"><option value="">—</option></select></label>
 
   <h2>Llantas por rin</h2>
+  {% if not rines %}<div class="aviso error">El catálogo de reencauche no tiene rines. Cárguelo en Catálogos o en Supabase.</div>{% endif %}
   <table class="filas" id="tabla-items">
     <tr><th>Rin *</th><th>Cantidad *</th><th></th></tr>
   </table>
   <template id="fila-item">
     <tr>
-      <td><select name="item_rin_id[]" required><option value="">—</option>
-        {% for r in rines %}<option value="{{ r.id }}">{{ r.nombre }}</option>{% endfor %}</select></td>
+      <td><select name="item_rin[]" required><option value="">—</option>
+        {% for r in rines %}<option value="{{ r }}">{{ r }}</option>{% endfor %}</select></td>
       <td><input name="item_cantidad[]" type="number" min="1" step="1" inputmode="numeric" required></td>
       <td><button type="button" class="quitar">✕</button></td>
     </tr>
@@ -38,7 +39,7 @@
 {% endblock %}
 {% block scripts %}
 <script>
-  cargarSedes('cliente_id', 'sede_id');
+  cargarSedes('cliente_id', 'sede');
   agregarFila('fila-item', 'tabla-items');
   document.getElementById('tabla-items').addEventListener('input', () => {
     let t = 0; document.querySelectorAll('[name="item_cantidad[]"]').forEach(i => t += parseInt(i.value || 0));

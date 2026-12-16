@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block contenido %}
-<h1>Catálogos (bases de datos cerradas)</h1>
+<h1>Catálogos</h1>
 <div class="tarjetas">
+{% if puede('catalogos') %}<a class="tarjeta" href="{{ url_for('catalogos.clientes') }}"><b>Clientes y sedes</b></a>{% endif %}
 {% for clave, titulo in catalogos.items() %}<a class="tarjeta" href="{{ url_for('catalogos.lista', clave=clave) }}"><b>{{ titulo }}</b></a>{% endfor %}
 </div>
+<p class="sub">Los catálogos también se pueden cargar directo en Supabase (Table Editor &gt; Import data from CSV).</p>
 {% endblock %}

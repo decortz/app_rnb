@@ -11,10 +11,13 @@
 <header class="barra no-print">
   <a class="marca" href="{{ url_for('ordenes.inicio') }}">Control reencauche</a>
   <nav>
-    {% if puede('d1_ver') %}<a href="{{ url_for('ordenes.d1_lista') }}">Órdenes de reencauche</a>{% endif %}
-    {% if puede('d2_ver') %}<a href="{{ url_for('ordenes.d2_lista') }}">Órdenes de producción</a>{% endif %}
-    {% if puede('d3_ver') %}<a href="{{ url_for('fichas.lista') }}">Fichas de trabajo</a>{% endif %}
-    {% if puede('catalogos') %}<a href="{{ url_for('catalogos.lista', clave='clientes') }}">Clientes</a>{% endif %}
+    {% if puede('d1_ver') %}<a href="{{ url_for('ordenes.d1_lista') }}">D1 Reencauche</a>{% endif %}
+    {% if puede('d2_ver') %}<a href="{{ url_for('ordenes.d2_lista') }}">{{ 'Mis llantas' if current_user.rol == 'cliente' else 'D2 Producción' }}</a>{% endif %}
+    {% if puede('d3_ver') %}<a href="{{ url_for('fichas.lista') }}">D3 Fichas</a>{% endif %}
+    {% if puede('d456_ver') %}<a href="{{ url_for('cierre.lista', tipo='d4') }}">D4 Facturas</a>
+      <a href="{{ url_for('cierre.lista', tipo='d5') }}">D5 Rechazos</a>
+      <a href="{{ url_for('cierre.lista', tipo='d6') }}">D6 Remisiones</a>{% endif %}
+    {% if puede('catalogos') %}<a href="{{ url_for('catalogos.clientes') }}">Clientes</a>{% endif %}
     {% if puede('catalogos') or puede('catalogos_inventario') %}<a href="{{ url_for('catalogos.indice') }}">Catálogos</a>{% endif %}
     {% if puede('usuarios') %}<a href="{{ url_for('auth.usuarios') }}">Usuarios</a>{% endif %}
     <a href="{{ url_for('auth.cambiar_clave') }}">{{ current_user.nombre }}</a>

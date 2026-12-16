@@ -32,8 +32,14 @@ def entrar(c, email="admin@test.com", pwd="clave12345"):
 
 
 def crear(c, clave, **datos):
-    r = c.post(f"/catalogos/{clave}/nuevo", data={**datos, "activo": "on"}, follow_redirects=True)
+    r = c.post(f"/catalogos/{clave}/nuevo", data=datos, follow_redirects=True)
     assert "Registro guardado" in r.get_data(as_text=True), r.get_data(as_text=True)[:500]
+
+
+def estados(app):
+    from app.models import D2OrdenProduccion
+    with app.app_context():
+        return {ll.serie: ll.estado for ll in D2OrdenProduccion.query.all()}
 
 
 def test_flujo_completo(app):
@@ -41,25 +47,32 @@ def test_flujo_completo(app):
     assert c.get("/").status_code == 302  # exige sesión
     entrar(c)
 
-    # Catálogos
-    crear(c, "clientes", nit="900123", razon_social="Transportes ABC", correo_contacto="a@b.co",
-          telefono_contacto="3001234567", direccion="Calle 1")
-    crear(c, "sedes", cliente_id="1", nombre="Patio Norte", ciudad="Bogotá")
-    crear(c, "plantas", nombre="Planta 1", ciudad="Bogotá")
-    crear(c, "marcas", nombre="Michelin")
-    crear(c, "medidas", nombre="295/80")
-    crear(c, "rines", nombre="22.5")
-    crear(c, "bandas", marca="Michelin", diseno="XDE", codigo="B-01", ancho="230")
-    crear(c, "disenos", nombre="XZE")
-    crear(c, "puestos", nombre="Raspado")
-    r = c.post("/catalogos/rines/nuevo", data={"nombre": "22.5", "activo": "on"}, follow_redirects=True)
-    assert "Ya existe" in r.get_data(as_text=True)
-    assert c.get("/catalogos/parches").get_data(as_text=True).count("<tr") == 9  # 8 parches + encabezado
-    assert c.get("/catalogos/bandas?formato=xlsx").status_code == 200
+    # Cliente con sus sedes
+    r = c.post("/catalogos/clientes/nuevo", data={
+        "nit": "900123", "nombre": "Transportes ABC", "correo_contacto": "a@b.co", "activo": "on",
+        "sede_nombre[]": ["Patio Norte", "Patio Sur"], "sede_direccion[]": ["Cra 1", "Cra 2"],
+        "sede_ciudad[]": ["Bogotá", "Cota"]}, follow_redirects=True)
+    assert "Transportes ABC" in r.get_data(as_text=True)
+    r = c.post("/catalogos/clientes/nuevo", data={"nit": "1", "nombre": "Sin sedes"},
+               follow_redirects=True)
+    assert "al menos una sede" in r.get_data(as_text=True)
+    assert c.get("/api/sedes/1").get_json() == ["Patio Norte", "Patio Sur"]
+
+    # Catálogos estáticos
+    crear(c, "llantas", marca="Michelin", diseno="XZE", dimension="295/80", rin="22.5")
+    crear(c, "reencauche", marca="Michelin", referencia="B-01", diseno="XDE", dimension="230",
+          rin="22.5")
+    crear(c, "fvu", codigo="r01", descripcion="Carcasa dañada", categoria="Carcasa")
+    crear(c, "materiales", materia_prima="Parche", referencia="P-20", proveedor="Prov",
+          marca="Rema", costo="1500,50", lote="L1")
+    assert "R01" in c.get("/catalogos/fvu").get_data(as_text=True)
+    assert c.get("/catalogos/reencauche?formato=xlsx").status_code == 200
 
     # Usuarios
     for email, rol, extra in [("rtc@t.com", "rtc", {}), ("op@t.com", "operador_logistico", {}),
                               ("sup@t.com", "supervisor_planta", {}),
+                              ("aux@t.com", "auxiliar_administrativo", {}),
+                              ("coord@t.com", "coordinador_logistico", {}),
                               ("cli@t.com", "cliente", {"cliente_id": "1"})]:
         r = c.post("/usuarios/nuevo", data={"nombre": rol, "email": email, "rol": rol,
                                             "password": "clave12345", "activo": "on", **extra},
@@ -68,115 +81,89 @@ def test_flujo_completo(app):
 
     # D1 por el RTC
     entrar(c, "rtc@t.com")
-    r = c.post("/ordenes-reencauche/nueva", data={"cliente_id": "1", "sede_id": "1",
-                                                   "item_rin_id[]": ["1"], "item_cantidad[]": ["3"]},
+    r = c.post("/d1/nueva", data={"cliente_id": "1", "sede": "Patio Norte",
+                                  "item_rin[]": ["22.5"], "item_cantidad[]": ["3"]},
                follow_redirects=True)
-    html = r.get_data(as_text=True)
-    assert "OR-00001" in html and "creada" in html
-    r = c.post("/ordenes-reencauche/nueva", data={"cliente_id": "1"}, follow_redirects=True)
-    assert "al menos una línea" in r.get_data(as_text=True)
-    assert c.get("/ordenes-produccion/nueva").status_code == 403  # el RTC no crea OP
+    assert "OR-00001" in r.get_data(as_text=True)
+    r = c.post("/d1/nueva", data={"cliente_id": "1", "sede": "Otra",
+                                  "item_rin[]": ["17"], "item_cantidad[]": ["1"]})
+    assert "no corresponde" in r.get_data(as_text=True)
 
-    # D2 por el operador logístico
+    # D2 por el operador logístico: 2 llantas + 1 rechazo obvio
     entrar(c, "op@t.com")
-    assert "OR-00001" in c.get("/ordenes-produccion/nueva").get_data(as_text=True)
-    form = c.get("/ordenes-produccion/nueva?or=1").get_data(as_text=True)
-    assert "Transportes ABC" in form and "Patio Norte" in form
-    base = {"sede_id": "1", "planta_id": "1", "firma_nombre": "Juan Pérez", "firma_data": PNG,
-            "servicio": ["Reencauche", "PAT"], "cant_Reencauche": "1", "cant_PAT": "1",
-            "ll_tipo[]": ["Reencauche", "PAT"], "ll_serie[]": ["a100", "a101"],
-            "ll_marca[]": ["1", "1"], "ll_medida[]": ["1", "1"], "ll_rin[]": ["1", "1"],
-            "ll_banda[]": ["1", "1"], "rz_serie[]": ["a102"], "rz_codigo[]": ["fvu-01"], "rz_obs[]": ["rota"]}
-    # Sin elegir servicio: error
-    r = c.post("/ordenes-produccion/nueva?or=1", data={**base, "servicio": []})
-    assert "Elija el servicio" in r.get_data(as_text=True)
-    # Cantidad declarada distinta a las llantas con datos: error
-    r = c.post("/ordenes-produccion/nueva?or=1", data={**base, "cant_Reencauche": "3"})
-    assert "indicó 3 llanta(s) pero hay 1" in r.get_data(as_text=True)
-    # Sin firma ni foto: error
-    r = c.post("/ordenes-produccion/nueva?or=1", data={**base, "firma_data": "", "firma_nombre": ""})
-    assert "Falta la firma" in r.get_data(as_text=True)
-    # Serie repetida: error y se conservan los datos digitados
-    r = c.post("/ordenes-produccion/nueva?or=1", data={**base, "ll_serie[]": ["A100", "a100"]})
-    html = r.get_data(as_text=True)
-    assert "repetida" in html and 'value="A100"' in html
-    # Correcta
-    r = c.post("/ordenes-produccion/nueva?or=1", data=base, follow_redirects=True)
-    html = r.get_data(as_text=True)
-    assert "OP-00001" in html and "A100" in html and "Reencauche: 1 · PAT: 1" in html and "FVU-01" in html
-    assert re.search(r'img class="firma" src="[^"]+\.png"', html)
-    assert c.get("/ordenes-produccion/1/editar").status_code == 403  # solo coordinación edita
+    base = {"sede": "Patio Norte", "planta": "Duitama (Duitama)", "servicio": ["Reencauche"],
+            "cant_Reencauche": "2", "ll_tipo[]": ["Reencauche"] * 2, "ll_serie[]": ["a100", "A200"],
+            "ll_marca[]": ["Michelin"] * 2, "ll_medida[]": ["295/80"] * 2,
+            "ll_rin[]": ["22.5"] * 2, "ll_banda[]": ["1"] * 2,
+            "rz_serie[]": ["x9"], "rz_codigo[]": ["R01"], "rz_obs[]": ["Corte"],
+            "firma_nombre": "Juan", "firma_data": PNG}
+    for malo, texto in [({"planta": "Bogotá"}, "planta"), ({"cant_Reencauche": "3"}, "indicó 3"),
+                        ({"ll_serie[]": ["A1", "a1"]}, "repetida"),
+                        ({"ll_medida[]": ["11R22.5"] * 2}, "marca y medida"),
+                        ({"firma_data": "", "foto": (io.BytesIO(b""), "")}, "firma")]:
+        r = c.post("/d2/nueva?d1=1", data={**base, **malo})
+        assert texto in r.get_data(as_text=True), texto
+    r = c.post("/d2/nueva?d1=1", data=base, follow_redirects=True)
+    assert "OP-00001" in r.get_data(as_text=True)
+    assert estados(app) == {"A100": "Recolectada", "A200": "Recolectada", "X9": "Rechazo obvio"}
 
-    # Foto en lugar de firma
-    r = c.post("/ordenes-produccion/nueva?or=1",
-               data={**base, "firma_data": "", "firma_nombre": "",
-                     "foto": (io.BytesIO(b"\xff\xd8foto"), "hoja.jpg")},
-               content_type="multipart/form-data", follow_redirects=True)
-    assert "OP-00002" in r.get_data(as_text=True)
+    # Movimientos
+    hoy = __import__("app.models", fromlist=["hoy"]).hoy().isoformat()
+    c.post("/d2/1/movimiento", data={"accion": "planta", "fecha": hoy, "llanta": ["1", "2"]})
+    c.post("/d2/1/movimiento", data={"accion": "produccion", "llanta": ["1", "2"]})
+    assert estados(app)["A200"] == "Ingresó a producción"
 
-    # Movimientos de estado: ingreso a planta (con fecha) y entrega a producción
-    from datetime import date
-    from app.models import hoy as hoy_col
-    hoy = hoy_col().isoformat()
-    r = c.post("/ordenes-produccion/1/movimiento", data={"accion": "produccion", "llanta": ["1"]},
-               follow_redirects=True)
-    assert "No se movieron" in r.get_data(as_text=True)  # primero debe ingresar a planta
-    r = c.post("/ordenes-produccion/1/movimiento", data={"accion": "planta", "fecha": "2000-01-01",
-                                                          "llanta": ["1", "2"]}, follow_redirects=True)
-    assert "entre la fecha de la orden y hoy" in r.get_data(as_text=True)
-    r = c.post("/ordenes-produccion/1/movimiento", data={"accion": "planta", "fecha": hoy,
-                                                          "llanta": ["1", "2"]}, follow_redirects=True)
-    assert "2 llanta(s) pasaron a &#39;Ingresó a planta&#39;" in r.get_data(as_text=True)
-    r = c.post("/ordenes-produccion/1/movimiento", data={"accion": "produccion", "llanta": ["1", "2"]},
-               follow_redirects=True)
-    assert "Ingresó a producción" in r.get_data(as_text=True)
-
-    # D3 Ficha de trabajo por el supervisor (solo la llanta de reencauche queda pendiente)
-    entrar(c, "sup@t.com")
-    html = c.get("/fichas/").get_data(as_text=True)
-    assert "/fichas/nueva/1" in html and "/fichas/nueva/2" not in html
-    ficha = {"codigo_producto": "pt-1", "diseno_original_id": "1", "dot": "1223", "serial": "s-001",
-             "banda_id": "1", "peso_banda": "8,5", "lote_banda": "L1", "resultado": "Finalizada",
-             "mat_1": "1.2", "mat_2": "0,4", "pa_parche[]": ["1", "1"], "pa_cantidad[]": ["2", "1"]}
-    r = c.post("/fichas/nueva/1", data=ficha)
-    assert "está repetida" in r.get_data(as_text=True) and 'value="8,5"' in r.get_data(as_text=True)
-    r = c.post("/fichas/nueva/1", data={**ficha, "resultado": "Rechazada"})
-    assert "código FVU" in r.get_data(as_text=True)
-    r = c.post("/fichas/nueva/1", data={**ficha, "pa_parche[]": ["1"], "pa_cantidad[]": ["2"]},
-               follow_redirects=True)
-    html = r.get_data(as_text=True)
-    assert "FT-00001" in html and "S-001" in html and "8.500" in html and "230" in html
-    assert c.get("/fichas/?formato=xlsx").status_code == 200
-    assert "Parche 8" in c.get("/fichas/?formato=csv").get_data(as_text=True)
-    assert c.get("/ordenes-produccion/nueva").status_code == 403  # el supervisor no crea OP
-
-    # El cliente solo ve lo suyo y puede descargar
+    # El cliente busca su llanta por serie y por número de orden
     entrar(c, "cli@t.com")
-    assert "OP-00001" in c.get("/ordenes-produccion").get_data(as_text=True)
-    html = c.get("/ordenes-produccion/1").get_data(as_text=True)
-    assert "Finalizada" in html and "Ingresó a producción" in html and 'name="llanta"' not in html
-    r = c.get("/ordenes-produccion?formato=csv")
-    assert "A100" in r.get_data(as_text=True)
-    assert c.get("/catalogos/").status_code == 403
+    assert "A200" in c.get("/d2?buscar=a200").get_data(as_text=True)
+    assert "A100" in c.get("/d2?buscar=1").get_data(as_text=True)
 
-    # Edición por el administrador conserva llantas existentes
+    # D3 por el supervisor: una finalizada y una rechazada
+    entrar(c, "sup@t.com")
+    assert "A100" in c.get("/d3/").get_data(as_text=True)
+    ficha = {"codigo_producto": "pt-1", "diseno_original": "XZE", "dot": "1234", "serial": "s1",
+             "banda_id": "1", "peso_banda": "8,5", "caucho_kg": "1.2", "resultado": "Finalizada",
+             "pa_referencia[]": ["P-20"], "pa_cantidad[]": ["2"]}
+    r = c.post("/d3/nueva/1", data={**ficha, "diseno_original": "Otro"})
+    assert "diseño original" in r.get_data(as_text=True)
+    r = c.post("/d3/nueva/1", data=ficha, follow_redirects=True)
+    assert "FT-00001" in r.get_data(as_text=True)
+    r = c.post("/d3/nueva/2", data={**ficha, "resultado": "Rechazada", "codigo_fvu": "R01"},
+               follow_redirects=True)
+    assert "FT-00002" in r.get_data(as_text=True)
+    with app.app_context():
+        from app.models import D3FichaTrabajo
+        from app import db
+        f1 = db.session.get(D3FichaTrabajo, 1)
+        assert (f1.serie, f1.banda_codigo, f1.parches) == ("A100", "B-01", [{"referencia": "P-20", "cantidad": 2}])
+
+    # D4 factura y D5 rechazo por el auxiliar administrativo
+    entrar(c, "aux@t.com")
+    r = c.post("/d4/nuevo?op=1", data={"numero_factura": "fe-10", "fecha_factura": hoy,
+                                       "llanta": ["1"], "precio_1": "350000"}, follow_redirects=True)
+    assert "FA-00001" in r.get_data(as_text=True)
+    r = c.post("/d4/nuevo?op=1", data={"numero_factura": "FE-10", "fecha_factura": hoy,
+                                       "llanta": ["1"]})
+    assert "Marque al menos" in r.get_data(as_text=True)  # ya no está pendiente
+    r = c.post("/d5/nuevo?op=1", data={"llanta": ["2"]}, follow_redirects=True)
+    assert "DR-00001" in r.get_data(as_text=True)
+    assert estados(app)["A100"] == "En proceso de facturación"
+
+    # D6 remisión por el coordinador y entrega firmada
+    entrar(c, "coord@t.com")
+    r = c.post("/d6/nuevo?op=1", data={"llanta": ["1", "2"]}, follow_redirects=True)
+    html = r.get_data(as_text=True)
+    assert "RM-00001" in html and "FE-10" in html
+    r = c.post("/d6/1/entregar", data={"firma_nombre": "Ana", "firma_data": PNG},
+               follow_redirects=True)
+    assert "Entrega registrada" in r.get_data(as_text=True)
+    assert estados(app) == {"A100": "Entregada", "A200": "Entregada", "X9": "Rechazo obvio"}
+
+    # Listados y exportaciones
     entrar(c)
-    r = c.post("/ordenes-produccion/1/editar",
-               data={**base, "firma_data": "", "servicio": ["Reencauche"], "ll_tipo[]": ["Reencauche"],
-                     "ll_serie[]": ["A100"], "ll_marca[]": ["1"], "ll_medida[]": ["1"], "ll_rin[]": ["1"],
-                     "ll_banda[]": ["1"]},
-               follow_redirects=True)
-    html = r.get_data(as_text=True)
-    assert "A101" in html and "no se puede quitar" in html  # la llanta PAT ya ingresó a producción
-    # Una llanta todavía recolectada sí se puede quitar (orden 2)
-    r = c.post("/ordenes-produccion/2/editar",
-               data={**base, "firma_data": "", "servicio": ["Reencauche"], "ll_tipo[]": ["Reencauche"],
-                     "ll_serie[]": ["A100"], "ll_marca[]": ["1"], "ll_medida[]": ["1"], "ll_rin[]": ["1"],
-                     "ll_banda[]": ["1"]},
-               follow_redirects=True)
-    html = r.get_data(as_text=True)
-    assert "actualizada" in html and "A101" not in html
-    assert c.get("/ordenes-reencauche?formato=xlsx").status_code == 200
+    for url in ["/d1", "/d2", "/d3/", "/d4/", "/d5/", "/d6/", "/d2?formato=xlsx", "/d4/?formato=csv",
+                "/d2/1", "/d1/1", "/d3/1", "/d4/1", "/d5/1", "/d6/1", "/catalogos/", "/usuarios", "/"]:
+        assert c.get(url).status_code == 200, url
 
 
 def test_propietario_protegido(app):

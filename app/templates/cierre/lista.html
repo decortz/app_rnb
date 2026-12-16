@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block contenido %}
+<div class="titulo"><h1>{{ conf.titulo }}</h1>
+  <div>
+    <a class="boton sec" href="?formato=csv">CSV</a>
+    <a class="boton sec" href="?formato=xlsx">Excel</a>
+    {% if puede(conf.permiso) %}<a class="boton" href="{{ url_for('cierre.nuevo', tipo=tipo) }}">+ Nuevo</a>{% endif %}
+  </div>
+</div>
+<div class="scroll"><table>
+  <tr><th>N°</th>{% if tipo == 'd4' %}<th>Factura</th><th>Fecha factura</th>{% endif %}<th>Fecha</th><th>Orden</th><th>Cliente</th><th>Llantas</th>
+      {% if tipo == 'd4' %}<th>Valor total</th>{% endif %}{% if tipo == 'd6' %}<th>Entrega</th>{% endif %}</tr>
+  {% for d in docs %}
+  <tr><td><a href="{{ url_for('cierre.detalle', tipo=tipo, did=d.id) }}">{{ d.consecutivo }}</a></td>
+      {% if tipo == 'd4' %}<td>{{ d.numero_factura }}</td><td>{{ d.fecha_factura }}</td>{% endif %}
+      <td>{{ (d.fecha_registro if tipo == 'd4' else d.fecha).strftime('%Y-%m-%d') }}</td>
+      <td><a href="{{ url_for('ordenes.d2_detalle', numero=d.numero_op) }}">OP-{{ '%05d'|format(d.numero_op) }}</a></td>
+      <td>{{ d.cliente.nombre }}</td><td>{{ d.llantas|length }}</td>
+      {% if tipo == 'd4' %}<td>{{ '{:,.0f}'.format(d.valor_total or 0) }}</td>{% endif %}
+      {% if tipo == 'd6' %}<td>{{ d.fecha_entrega.strftime('%Y-%m-%d') if d.fecha_entrega else 'Pendiente' }}</td>{% endif %}</tr>
+  {% else %}<tr><td colspan="9">Sin documentos.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

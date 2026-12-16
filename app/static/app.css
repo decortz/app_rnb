@@ -48,3 +48,8 @@ h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
 td.num { color: #5b6472; font-weight: 600; }
 .acciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; background: #fff; padding: 12px; border-radius: 8px; }
 .acciones .sub { margin: 12px 0 4px; }
+td.acciones-fila { white-space: nowrap; }
+td.acciones-fila form { display: inline; }
+td.acciones-fila button { padding: 4px 10px; font-size: .85rem; }
+form.buscar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+form.buscar input { flex: 1; min-width: 220px; margin: 0; }

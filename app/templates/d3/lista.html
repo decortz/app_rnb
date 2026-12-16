@@ -1,27 +1,25 @@
 {% extends "base.html" %}
 {% block contenido %}
-<div class="titulo"><h1>Fichas de trabajo</h1>
+<div class="titulo"><h1>D3 · Fichas de trabajo</h1>
   <div><a class="boton sec" href="?formato=csv">CSV</a><a class="boton sec" href="?formato=xlsx">Excel</a></div>
 </div>
-
 <h2>Llantas en producción sin ficha ({{ pendientes|length }})</h2>
 <div class="scroll"><table>
-  <tr><th>Orden producción</th><th>Cliente</th><th>Serie</th><th>Marca</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th><th>Ingresó a producción</th><th></th></tr>
+  <tr><th>Orden</th><th>Cliente</th><th>Serie</th><th>Marca</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th><th>Ingresó a producción</th><th></th></tr>
   {% for ll in pendientes %}
-  <tr><td>{{ ll.orden.consecutivo }}</td><td>{{ ll.orden.cliente.razon_social }}</td><td>{{ ll.serie }}</td>
-      <td>{{ ll.marca.nombre }}</td><td>{{ ll.medida.nombre }}</td><td>{{ ll.rin.nombre }}</td><td>{{ ll.banda }}</td>
+  <tr><td>{{ ll.consecutivo }}</td><td>{{ ll.cliente.nombre }}</td><td>{{ ll.serie }}</td>
+      <td>{{ ll.marca }}</td><td>{{ ll.medida }}</td><td>{{ ll.rin }}</td><td>{{ ll.banda_solicitada }}</td>
       <td>{{ ll.fecha_ingreso_produccion.strftime('%Y-%m-%d %H:%M') }}</td>
-      <td>{% if puede('d3_crear') %}<a class="boton" href="{{ url_for('fichas.nueva', llanta_id=ll.id) }}">Llenar ficha</a>{% endif %}</td></tr>
+      <td>{% if puede('d3_crear') %}<a class="boton" href="{{ url_for('fichas.nueva', d2_id=ll.id) }}">Llenar ficha</a>{% endif %}</td></tr>
   {% else %}<tr><td colspan="9">No hay llantas pendientes.</td></tr>{% endfor %}
 </table></div>
-
 <h2>Fichas registradas</h2>
 <div class="scroll"><table>
-  <tr><th>Ficha</th><th>Finalización</th><th>Orden producción</th><th>Cliente</th><th>Serie</th><th>DOT</th><th>Serial</th><th>Resultado</th><th>Supervisor</th></tr>
+  <tr><th>Ficha</th><th>Finalización</th><th>Orden</th><th>Cliente</th><th>Serie</th><th>DOT</th><th>Serial</th><th>Resultado</th><th>Supervisor</th></tr>
   {% for x in fichas %}
   <tr><td><a href="{{ url_for('fichas.detalle', fid=x.id) }}">{{ x.consecutivo }}</a></td>
-      <td>{{ x.fecha_finalizacion.strftime('%Y-%m-%d') }}</td><td>{{ x.llanta.orden.consecutivo }}</td>
-      <td>{{ x.llanta.orden.cliente.razon_social }}</td><td>{{ x.llanta.serie }}</td><td>{{ x.dot }}</td><td>{{ x.serial }}</td>
+      <td>{{ x.fecha_finalizacion.strftime('%Y-%m-%d') }}</td><td>OP-{{ '%05d'|format(x.numero_op) }}</td>
+      <td>{{ x.cliente.nombre }}</td><td>{{ x.serie }}</td><td>{{ x.dot }}</td><td>{{ x.serial }}</td>
       <td><span class="estado">{{ x.resultado }}</span>{% if x.codigo_fvu %} {{ x.codigo_fvu }}{% endif %}</td><td>{{ x.supervisor.nombre }}</td></tr>
   {% else %}<tr><td colspan="9">Sin fichas.</td></tr>{% endfor %}
 </table></div>

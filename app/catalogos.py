@@ -1,4 +1,4 @@
-"""Administración genérica de las bases de datos cerradas (catálogos)."""
+"""Catálogos (datos estáticos) y clientes con sus sedes."""
 from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
@@ -7,78 +7,65 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from . import db
 from .exportar import exportar
-from .models import (Banda, Cliente, CodigoFVU, DisenoOriginal, Distribuidor, MarcaLlanta, MateriaPrima,
-                     Medida, MotivoRechazoObvio, Parche, Planta, Proveedor, PuestoTrabajo, Rin,
-                     Sede)
-from .permisos import puede
+from .models import CatalogoFVU, CatalogoLlantas, CatalogoMateriales, CatalogoReencauche, Cliente
+from .permisos import puede, requiere
 
 bp = Blueprint("catalogos", __name__, url_prefix="/catalogos")
 
-# campo: (etiqueta, tipo, obligatorio). Tipos: texto, numero, opciones:<dict>, cliente
+# clave: (título, modelo, {campo: (etiqueta, tipo, obligatorio)}, permiso)
 CATALOGOS = {
-    "clientes": ("Clientes", Cliente, {"nit": ("NIT", "texto", True),
-                                       "razon_social": ("Nombre / razón social", "texto", True),
-                                       "direccion": ("Dirección", "texto", False),
-                                       "correo_contacto": ("Correo de contacto", "texto", False),
-                                       "telefono_contacto": ("Teléfono de contacto", "texto", False)}),
-    "sedes": ("Sedes / patios de clientes", Sede, {"cliente_id": ("Cliente", "cliente", True),
-                                                   "nombre": ("Nombre de la sede", "texto", True),
-                                                   "direccion": ("Dirección", "texto", False),
-                                                   "ciudad": ("Ciudad", "texto", False)}),
-    "plantas": ("Plantas / ciudades", Planta, {"nombre": ("Planta", "texto", True),
-                                               "ciudad": ("Ciudad", "texto", True)}),
-    "distribuidores": ("Distribuidores", Distribuidor, {"nombre": ("Nombre", "texto", True)}),
-    "marcas": ("Marcas de llanta (carcasa)", MarcaLlanta, {"nombre": ("Marca", "texto", True)}),
-    "medidas": ("Medidas (ancho / alto)", Medida, {"nombre": ("Medida, ej. 295/80", "texto", True)}),
-    "rines": ("Rines", Rin, {"nombre": ("Rin, ej. 22.5", "texto", True)}),
-    "bandas": ("Bandas", Banda, {"marca": ("Marca", "texto", True),
-                                 "diseno": ("Diseño", "texto", True),
-                                 "referencia": ("Referencia", "texto", False),
-                                 "codigo": ("Código", "texto", True),
-                                 "ancho": ("Ancho (mm)", "numero", False)}),
-    "disenos": ("Diseños originales de llanta", DisenoOriginal,
-                {"nombre": ("Diseño", "texto", True)}),
-    "fvu": ("Códigos FVU (rechazo en planta)", CodigoFVU,
-            {"codigo": ("Código", "texto", True), "descripcion": ("Descripción", "texto", True)}),
-    "rechazo_obvio": ("Códigos de rechazo obvio (patio)", MotivoRechazoObvio,
-                      {"codigo": ("Código", "texto", True),
-                       "descripcion": ("Descripción", "texto", True)}),
-    "puestos": ("Puestos de trabajo (dónde se rechaza)", PuestoTrabajo,
-                {"nombre": ("Puesto", "texto", True)}),
-    "parches": ("Parches", Parche, {"referencia": ("Referencia", "texto", True)}),
-    "proveedores": ("Proveedores", Proveedor, {"nit": ("NIT", "texto", False),
-                                               "nombre": ("Nombre", "texto", True)}),
-    "materias": ("Materias primas", MateriaPrima, {"nombre": ("Nombre", "texto", True),
-                                                   "unidad": ("Unidad", "texto", True)}),
+    "llantas": ("Catálogo de llantas (carcasas)", CatalogoLlantas,
+                {"marca": ("Marca de la carcasa", "texto", True),
+                 "diseno": ("Diseño (labrado original)", "texto", False),
+                 "dimension": ("Dimensión (ancho / alto, ej. 295/80)", "texto", False),
+                 "rin": ("Rin", "texto", False)}, "catalogos"),
+    "reencauche": ("Catálogo de reencauche (bandas)", CatalogoReencauche,
+                   {"marca": ("Marca de la banda", "texto", True),
+                    "referencia": ("Referencia (código de la banda)", "texto", True),
+                    "diseno": ("Diseño (labrado)", "texto", False),
+                    "dimension": ("Dimensión (ancho / alto)", "texto", False),
+                    "rin": ("Rin (diámetro)", "texto", False)}, "catalogos"),
+    "fvu": ("Catálogo FVU (códigos de rechazo)", CatalogoFVU,
+            {"codigo": ("Código", "texto", True),
+             "descripcion": ("Descripción", "texto", True),
+             "categoria": ("Categoría", "texto", False)}, "catalogos"),
+    "materiales": ("Catálogo de materiales (materias primas, parches, proveedores)",
+                   CatalogoMateriales,
+                   {"materia_prima": ("Materia prima (Caucho, Goma, Cemento, Disolvente, Parche...)",
+                                      "texto", True),
+                    "referencia": ("Referencia (para parches: 8, 20, 22...)", "texto", False),
+                    "proveedor": ("Proveedor", "texto", False),
+                    "marca": ("Marca", "texto", False),
+                    "costo": ("Costo", "numero", False),
+                    "lote": ("Lote", "texto", False)}, "catalogos_inventario"),
 }
-OPCIONES = {}  # campo -> {valor: etiqueta} para listas fijas
-DE_INVENTARIO = {"proveedores", "materias"}
 
 
 def _config(clave):
     if clave not in CATALOGOS:
         abort(404)
-    permiso = "catalogos_inventario" if clave in DE_INVENTARIO else "catalogos"
-    if not puede(permiso):
+    config = CATALOGOS[clave]
+    if not puede(config[3]):
         abort(403)
-    return CATALOGOS[clave]
+    return config
 
 
-def _valor(obj, campo):
-    v = getattr(obj, campo)
-    if campo == "cliente_id":
-        return obj.cliente.razon_social if obj.cliente else ""
-    if campo in OPCIONES:
-        return OPCIONES[campo].get(v, v)
-    return "" if v is None else v
+def _pk(obj):
+    return obj.codigo if isinstance(obj, CatalogoFVU) else obj.id
+
+
+def _error_bd(e):
+    detalle = str(getattr(e, "orig", e)).splitlines()[0][:250]
+    if "unique" in detalle.lower() or "duplicate" in detalle.lower():
+        return "Ya existe un registro con ese código o NIT."
+    return f"La base de datos rechazó el registro: {detalle}"
 
 
 @bp.route("/")
 @login_required
 def indice():
-    visibles = {k: v[0] for k, v in CATALOGOS.items()
-                if puede("catalogos_inventario" if k in DE_INVENTARIO else "catalogos")}
-    if not visibles:
+    visibles = {k: v[0] for k, v in CATALOGOS.items() if puede(v[3])}
+    if not visibles and not puede("catalogos"):
         abort(403)
     return render_template("catalogos/indice.html", catalogos=visibles)
 
@@ -86,66 +73,144 @@ def indice():
 @bp.route("/<clave>")
 @login_required
 def lista(clave):
-    titulo, modelo, campos = _config(clave)
-    registros = modelo.query.order_by(modelo.id).all()
+    if clave == "clientes":
+        return redirect(url_for("catalogos.clientes"))
+    titulo, modelo, campos, _ = _config(clave)
+    orden = modelo.codigo if modelo is CatalogoFVU else modelo.id
+    registros = modelo.query.order_by(orden).all()
     formato = request.args.get("formato")
     if formato in ("csv", "xlsx"):
-        filas = [{**{"id": r.id}, **{campos[c][0]: _valor(r, c) for c in campos},
-                  "Activo": "Sí" if r.activo else "No"} for r in registros]
-        return exportar(filas, clave, formato)
+        filas = [{campos[c][0] if c != "id" else "id": getattr(r, c) for c in
+                  (["id"] if modelo is not CatalogoFVU else []) + list(campos)} for r in registros]
+        return exportar(filas, f"catalogo_{clave}", formato)
     return render_template("catalogos/lista.html", clave=clave, titulo=titulo, campos=campos,
-                           registros=registros, valor=_valor)
+                           registros=registros, pk=_pk)
 
 
 @bp.route("/<clave>/nuevo", methods=["GET", "POST"])
-@bp.route("/<clave>/<int:rid>", methods=["GET", "POST"])
+@bp.route("/<clave>/editar/<rid>", methods=["GET", "POST"])
 @login_required
 def form(clave, rid=None):
-    titulo, modelo, campos = _config(clave)
-    obj = db.session.get(modelo, rid) if rid else modelo()
-    if rid and obj is None:
-        abort(404)
+    titulo, modelo, campos, _ = _config(clave)
+    if rid is not None:
+        obj = db.session.get(modelo, rid if modelo is CatalogoFVU else int(rid))
+        if obj is None:
+            abort(404)
+    else:
+        obj = modelo()
     if request.method == "POST":
         errores = []
         for campo, (etiqueta, tipo, oblig) in campos.items():
             v = request.form.get(campo, "").strip()
+            if campo == "codigo":
+                v = v.upper()
             if oblig and not v:
                 errores.append(f"{etiqueta} es obligatorio.")
                 continue
             if tipo == "numero" and v:
                 try:
-                    v = Decimal(v.replace(",", "."))
+                    v = Decimal(v.replace(".", "").replace(",", ".")) if "," in v else Decimal(v)
                 except InvalidOperation:
                     errores.append(f"{etiqueta} debe ser un número.")
                     continue
-            elif tipo == "cliente":
-                v = int(v)
-            elif tipo == "opciones" and v not in OPCIONES[campo]:
-                errores.append(f"{etiqueta} no es válido.")
+            if campo == "codigo" and rid is not None and v != obj.codigo:
+                errores.append("El código no se puede cambiar; borre el registro y créelo de nuevo.")
                 continue
-            setattr(obj, campo, v or None)
-        obj.activo = "activo" in request.form
+            setattr(obj, campo, v if v != "" else None)
         if errores:
             for e in errores:
                 flash(e, "error")
         else:
             try:
-                if not rid:
+                if rid is None:
                     db.session.add(obj)
                 db.session.commit()
                 flash("Registro guardado.", "ok")
                 return redirect(url_for("catalogos.lista", clave=clave))
-            except IntegrityError as e:
+            except (IntegrityError, SQLAlchemyError) as e:
                 db.session.rollback()
-                detalle = str(getattr(e, "orig", e)).splitlines()[0][:250]
-                if "unique" in detalle.lower() or "duplicate" in detalle.lower():
-                    flash("Ya existe un registro con ese código o nombre.", "error")
-                else:
-                    flash(f"La base de datos rechazó el registro: {detalle}", "error")
+                flash(_error_bd(e), "error")
+    return render_template("catalogos/form.html", clave=clave, titulo=titulo, campos=campos,
+                           obj=obj, nuevo=rid is None)
+
+
+@bp.route("/<clave>/borrar/<rid>", methods=["POST"])
+@login_required
+def borrar(clave, rid):
+    _titulo, modelo, _campos, _ = _config(clave)
+    obj = db.session.get(modelo, rid if modelo is CatalogoFVU else int(rid))
+    if obj is None:
+        abort(404)
+    db.session.delete(obj)
+    db.session.commit()
+    flash("Registro borrado. Los documentos que ya lo usaron conservan su copia del dato.", "ok")
+    return redirect(url_for("catalogos.lista", clave=clave))
+
+
+# ---------------------------------------------------------------- clientes
+
+@bp.route("/clientes")
+@login_required
+@requiere("catalogos")
+def clientes():
+    registros = Cliente.query.order_by(Cliente.nombre).all()
+    formato = request.args.get("formato")
+    if formato in ("csv", "xlsx"):
+        filas = [{"id": c.id, "NIT": c.nit, "Nombre": c.nombre, "Dirección": c.direccion,
+                  "Ciudad": c.ciudad, "Correo": c.correo_contacto,
+                  "Teléfono": c.telefono_contacto, "Cantidad de sedes": c.cantidad_sedes,
+                  "Sedes": " | ".join(f"{s.get('nombre', '')} - {s.get('direccion', '')} - "
+                                      f"{s.get('ciudad', '')}" for s in (c.sedes or [])),
+                  "Activo": "Sí" if c.activo else "No"} for c in registros]
+        return exportar(filas, "clientes", formato)
+    return render_template("catalogos/clientes.html", clientes=registros)
+
+
+@bp.route("/clientes/nuevo", methods=["GET", "POST"])
+@bp.route("/clientes/<int:cid>", methods=["GET", "POST"])
+@login_required
+@requiere("catalogos")
+def cliente_form(cid=None):
+    c = db.get_or_404(Cliente, cid) if cid else Cliente(sedes=[])
+    if request.method == "POST":
+        f = request.form
+        errores = []
+        datos = {k: f.get(k, "").strip() for k in
+                 ("nit", "nombre", "direccion", "ciudad", "correo_contacto", "telefono_contacto")}
+        if not datos["nit"] or not datos["nombre"]:
+            errores.append("NIT y nombre son obligatorios.")
+        sedes = []
+        nombres = f.getlist("sede_nombre[]")
+        for i, nombre in enumerate(nombres):
+            nombre = nombre.strip()
+            direccion = (f.getlist("sede_direccion[]") + [""] * len(nombres))[i].strip()
+            ciudad = (f.getlist("sede_ciudad[]") + [""] * len(nombres))[i].strip()
+            if not nombre:
+                errores.append(f"Sede {i + 1}: escriba el nombre.")
+            sedes.append({"nombre": nombre, "direccion": direccion, "ciudad": ciudad})
+        if not sedes:
+            errores.append("El cliente debe tener al menos una sede.")
+        if len({s["nombre"].upper() for s in sedes}) != len(sedes):
+            errores.append("Hay sedes con el mismo nombre.")
+        if errores:
+            for e in errores:
+                flash(e, "error")
+            c.sedes = sedes
+            for k, v in datos.items():
+                setattr(c, k, v)
+        else:
+            for k, v in datos.items():
+                setattr(c, k, v or None)
+            c.sedes = sedes
+            c.cantidad_sedes = len(sedes)
+            c.activo = "activo" in f
+            try:
+                if not cid:
+                    db.session.add(c)
+                db.session.commit()
+                flash("Cliente guardado.", "ok")
+                return redirect(url_for("catalogos.clientes"))
             except SQLAlchemyError as e:
                 db.session.rollback()
-                detalle = str(getattr(e, "orig", e)).splitlines()[0][:250]
-                flash(f"Error de la base de datos: {detalle}", "error")
-    clientes = Cliente.query.order_by(Cliente.razon_social).all() if "cliente_id" in campos else []
-    return render_template("catalogos/form.html", clave=clave, titulo=titulo, campos=campos,
-                           obj=obj, clientes=clientes, opciones=OPCIONES)
+                flash(_error_bd(e), "error")
+    return render_template("catalogos/cliente_form.html", c=c)

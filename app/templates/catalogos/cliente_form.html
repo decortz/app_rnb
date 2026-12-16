@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% macro fila_sede(s) %}
+<tr>
+  <td class="num"></td>
+  <td><input name="sede_nombre[]" value="{{ s.nombre or '' }}" required></td>
+  <td><input name="sede_direccion[]" value="{{ s.direccion or '' }}"></td>
+  <td><input name="sede_ciudad[]" value="{{ s.ciudad or '' }}"></td>
+</tr>
+{% endmacro %}
+{% block contenido %}
+<form method="post" class="caja ancha" id="form-cliente">
+  <h1>{{ 'Editar cliente' if c.id else 'Nuevo cliente' }}</h1>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="rejilla">
+    <label>NIT *<input name="nit" value="{{ c.nit or '' }}" required></label>
+    <label>Nombre / razón social *<input name="nombre" value="{{ c.nombre or '' }}" required></label>
+    <label>Dirección<input name="direccion" value="{{ c.direccion or '' }}"></label>
+    <label>Ciudad<input name="ciudad" value="{{ c.ciudad or '' }}"></label>
+    <label>Correo de contacto<input type="email" name="correo_contacto" value="{{ c.correo_contacto or '' }}"></label>
+    <label>Teléfono de contacto<input name="telefono_contacto" value="{{ c.telefono_contacto or '' }}" inputmode="tel"></label>
+  </div>
+
+  <h2>Sedes / patios</h2>
+  <label>Cantidad de sedes *
+    <input type="number" id="cant-sedes" min="1" max="100" value="{{ (c.sedes or [])|length or 1 }}" inputmode="numeric" required></label>
+  <div class="scroll"><table class="filas" id="tabla-sedes">
+    <tr><th>#</th><th>Nombre de la sede *</th><th>Dirección</th><th>Ciudad</th></tr>
+    {% for s in (c.sedes or []) %}{{ fila_sede(s) }}{% endfor %}
+  </table></div>
+  <template id="fila-sede">{{ fila_sede({}) }}</template>
+
+  <label class="check"><input type="checkbox" name="activo" {% if c.activo != false %}checked{% endif %}> Activo</label>
+  <button>Guardar cliente</button>
+  <a href="{{ url_for('catalogos.clientes') }}">Cancelar</a>
+</form>
+{% endblock %}
+{% block scripts %}<script>filasPorCantidad('cant-sedes', 'tabla-sedes', 'fila-sede');</script>{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block contenido %}
+<div class="titulo"><h1>Clientes</h1>
+  <div>
+    <a class="boton sec" href="?formato=csv">CSV</a>
+    <a class="boton sec" href="?formato=xlsx">Excel</a>
+    <a class="boton" href="{{ url_for('catalogos.cliente_form') }}">+ Nuevo cliente</a>
+  </div>
+</div>
+<div class="scroll"><table>
+  <tr><th>NIT</th><th>Nombre</th><th>Ciudad</th><th>Correo</th><th>Teléfono</th><th>Sedes</th><th>Activo</th><th></th></tr>
+  {% for c in clientes %}
+  <tr><td>{{ c.nit }}</td><td>{{ c.nombre }}</td><td>{{ c.ciudad or '' }}</td><td>{{ c.correo_contacto or '' }}</td>
+      <td>{{ c.telefono_contacto or '' }}</td><td>{{ c.cantidad_sedes }}: {{ c.nombres_sedes|join(', ') }}</td>
+      <td>{{ 'Sí' if c.activo else 'No' }}</td><td><a href="{{ url_for('catalogos.cliente_form', cid=c.id) }}">Editar</a></td></tr>
+  {% else %}<tr><td colspan="8">Sin clientes.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

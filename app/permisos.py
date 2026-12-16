@@ -7,7 +7,7 @@ from flask_login import current_user
 PERMISOS = {
     "usuarios": {"admin"},
     "catalogos": {"admin"},
-    "catalogos_inventario": {"admin", "compras_inventarios"},  # proveedores y materias primas
+    "catalogos_inventario": {"admin", "compras_inventarios"},  # catalogo_materiales
     "d1_crear": {"admin", "rtc", "cliente", "coordinador_logistico"},
     "d1_ver": {"admin", "rtc", "cliente", "coordinador_logistico", "operador_logistico"},
     "d2_crear": {"admin", "operador_logistico", "coordinador_logistico"},
@@ -17,6 +17,12 @@ PERMISOS = {
     "d3_editar": {"admin", "supervisor_planta"},
     "d3_ver": {"admin", "supervisor_planta", "coordinador_logistico", "operador_logistico",
                "auxiliar_administrativo", "compras_inventarios", "rtc"},
+    "d4_crear": {"admin", "auxiliar_administrativo"},
+    "d5_crear": {"admin", "auxiliar_administrativo"},
+    "d6_crear": {"admin", "coordinador_logistico"},
+    "d6_entregar": {"admin", "coordinador_logistico", "operador_logistico"},
+    "d456_ver": {"admin", "auxiliar_administrativo", "coordinador_logistico",
+                 "operador_logistico", "compras_inventarios", "rtc"},
     "d2_ver": {"admin", "operador_logistico", "coordinador_logistico", "cliente",
                "supervisor_planta", "auxiliar_administrativo", "compras_inventarios", "rtc"},
 }

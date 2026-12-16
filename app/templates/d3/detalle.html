@@ -9,18 +9,19 @@
 {% set vidas = ficha.vidas_previas() %}
 {% if vidas %}<div class="aviso ok">El serial {{ ficha.serial }} tiene {{ vidas }} reencauche(s) anterior(es) finalizado(s).</div>{% endif %}
 <dl class="datos">
-  <dt>Resultado</dt><dd><span class="estado">{{ ficha.resultado }}</span>{% if ficha.codigo_fvu %} · FVU {{ ficha.codigo_fvu }} · Puesto: {{ ficha.puesto_rechazo.nombre }}{% endif %}</dd>
-  <dt>Orden de producción</dt><dd><a href="{{ url_for('ordenes.d2_detalle', oid=op.id) }}">{{ op.consecutivo }}</a> · {{ op.cliente.razon_social }}</dd>
-  <dt>Serie</dt><dd>{{ ll.serie }}</dd>
-  <dt>Marca / medida / rin</dt><dd>{{ ll.marca.nombre }} · {{ ll.medida.nombre }} · {{ ll.rin.nombre }}</dd>
-  <dt>Banda solicitada</dt><dd>{{ ll.banda }}</dd>
+  <dt>Resultado</dt><dd><span class="estado">{{ ficha.resultado }}</span>{% if ficha.codigo_fvu %} · FVU {{ ficha.codigo_fvu }}{% endif %}</dd>
+  <dt>Estado actual de la llanta</dt><dd>{{ ll.estado }}</dd>
+  <dt>Orden de producción</dt><dd><a href="{{ url_for('ordenes.d2_detalle', numero=ficha.numero_op) }}">OP-{{ '%05d'|format(ficha.numero_op) }}</a> · {{ ficha.cliente.nombre }}</dd>
+  <dt>Serie</dt><dd>{{ ficha.serie }}</dd>
+  <dt>Marca / medida / rin</dt><dd>{{ ficha.marca }} · {{ ficha.medida }} · {{ ficha.rin }}</dd>
+  <dt>Banda solicitada</dt><dd>{{ ficha.banda_solicitada }}</dd>
   <dt>Código producto terminado</dt><dd>{{ ficha.codigo_producto }}</dd>
-  <dt>Diseño original</dt><dd>{{ ficha.diseno_original.nombre }}</dd>
+  <dt>Diseño original</dt><dd>{{ ficha.diseno_original }}</dd>
   <dt>DOT</dt><dd>{{ ficha.dot }}</dd>
   <dt>Serial interno</dt><dd>{{ ficha.serial }}</dd>
-  <dt>Banda aplicada</dt><dd>{{ ficha.banda or '—' }}{% if ficha.banda and ficha.banda_id != ll.banda_id %} <b>(distinta a la solicitada)</b>{% endif %}</dd>
+  <dt>Banda aplicada</dt><dd>{{ ficha.banda_codigo or '—' }}{% if ficha.banda_id and ficha.banda_id != ll.banda_id %} <b>(distinta a la solicitada)</b>{% endif %}</dd>
   <dt>Ancho / peso / lote</dt><dd>{{ ficha.ancho_banda or '—' }} · {{ ficha.peso_banda or '—' }} kg · {{ ficha.lote_banda or '—' }}</dd>
-  <dt>Inicio de producción</dt><dd>{{ ll.fecha_ingreso_produccion.strftime('%Y-%m-%d %H:%M') if ll.fecha_ingreso_produccion else '—' }}</dd>
+  <dt>Inicio de producción</dt><dd>{{ ficha.fecha_inicio.strftime('%Y-%m-%d %H:%M') if ficha.fecha_inicio else '—' }}</dd>
   <dt>Finalización</dt><dd>{{ ficha.fecha_finalizacion.strftime('%Y-%m-%d %H:%M') }}</dd>
   <dt>Supervisor</dt><dd>{{ ficha.supervisor.nombre }}</dd>
   <dt>Observaciones</dt><dd>{{ ficha.observaciones or '—' }}</dd>
@@ -28,10 +29,10 @@
 <h2>Consumos</h2>
 <table>
   <tr><th>Materia prima</th><th>kg</th></tr>
-  {% for c in ficha.consumos %}<tr><td>{{ c.materia.nombre }}</td><td>{{ c.kg }}</td></tr>{% else %}<tr><td colspan="2">Sin consumos registrados.</td></tr>{% endfor %}
+  {% for campo, nombre in materias %}<tr><td>{{ nombre }}</td><td>{{ ficha[campo] if ficha[campo] is not none else '—' }}</td></tr>{% endfor %}
 </table>
 <table>
   <tr><th>Parche</th><th>Cantidad</th></tr>
-  {% for c in ficha.parches %}<tr><td>{{ c.parche.referencia }}</td><td>{{ c.cantidad }}</td></tr>{% else %}<tr><td colspan="2">Sin parches.</td></tr>{% endfor %}
+  {% for p in ficha.parches or [] %}<tr><td>{{ p.referencia }}</td><td>{{ p.cantidad }}</td></tr>{% else %}<tr><td colspan="2">Sin parches.</td></tr>{% endfor %}
 </table>
 {% endblock %}

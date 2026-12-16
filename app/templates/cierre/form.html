@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block contenido %}
+<form method="post" class="caja ancha">
+  <h1>Nuevo: {{ conf.nombre }} · {{ op.consecutivo }}</h1>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <dl class="datos">
+    <dt>Cliente</dt><dd>{{ op.cab.cliente }}</dd>
+    <dt>Sede</dt><dd>{{ op.cab.sede }}</dd>
+    <dt>Orden de reencauche</dt><dd>{{ op.cab.d1.consecutivo }}</dd>
+  </dl>
+  {% if tipo == 'd4' %}
+  <div class="rejilla">
+    <label>Número de factura (software contable) *<input name="numero_factura" value="{{ f.numero_factura or '' }}" required autocapitalize="characters"></label>
+    <label>Fecha de la factura *<input type="date" name="fecha_factura" value="{{ f.fecha_factura or hoy }}" max="{{ hoy }}" required></label>
+  </div>
+  {% endif %}
+  <h2>Llantas</h2>
+  {% set marcadas = f.getlist('llanta') if f else [] %}
+  <div class="scroll"><table>
+    <tr><th><input type="checkbox" id="todas" checked title="Marcar todas"></th><th>Serie</th><th>Medida</th><th>Rin</th>
+      {% if tipo == 'd4' %}<th>Banda</th><th>Código producto</th><th>Precio</th>{% elif tipo == 'd5' %}<th>Código FVU</th>
+      {% else %}<th>Resultado</th><th>Factura / rechazo</th>{% endif %}</tr>
+    {% for ll in llantas %}
+    <tr><td><input type="checkbox" name="llanta" value="{{ ll.id }}" {% if not f or ll.id|string in marcadas %}checked{% endif %}></td>
+      <td>{{ ll.serie }}</td><td>{{ ll.medida }}</td><td>{{ ll.rin }}</td>
+      {% if tipo == 'd4' %}<td>{{ ll.d3.banda_codigo or ll.banda_solicitada }}</td><td>{{ ll.d3.codigo_producto }}</td>
+        <td><input name="precio_{{ ll.id }}" value="{{ f['precio_' ~ ll.id] or '' }}" inputmode="decimal" placeholder="Precio"></td>
+      {% elif tipo == 'd5' %}<td>{{ ll.d3.codigo_fvu }}</td>
+      {% else %}<td>{{ ll.d3.resultado if ll.d3 else '' }}</td><td>{{ facturas.get(ll.id) or rechazos.get(ll.id) or '' }}</td>{% endif %}</tr>
+    {% else %}<tr><td colspan="7">No hay llantas pendientes en esta orden.</td></tr>{% endfor %}
+  </table></div>
+  <label>Observaciones<textarea name="observaciones">{{ f.observaciones or '' }}</textarea></label>
+  <button>Guardar {{ conf.nombre }}</button>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+  const todas = document.getElementById('todas');
+  todas.addEventListener('change', () => document.querySelectorAll('[name=llanta]').forEach(x => x.checked = todas.checked));
+</script>{% endblock %}

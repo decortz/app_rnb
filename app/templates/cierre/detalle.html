@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block contenido %}
+<div class="titulo"><h1>{{ conf.nombre|capitalize }} {{ doc.consecutivo }}</h1>
+  <div class="no-print"><button class="sec" onclick="window.print()">Imprimir</button></div>
+</div>
+<dl class="datos">
+  {% if tipo == 'd4' %}<dt>Número de factura</dt><dd>{{ doc.numero_factura }}</dd><dt>Fecha de factura</dt><dd>{{ doc.fecha_factura }}</dd>{% endif %}
+  <dt>Orden de producción</dt><dd><a href="{{ url_for('ordenes.d2_detalle', numero=doc.numero_op) }}">OP-{{ '%05d'|format(doc.numero_op) }}</a></dd>
+  <dt>Cliente</dt><dd>{{ doc.cliente }}</dd>
+  {% if tipo == 'd6' %}<dt>Sede</dt><dd>{{ doc.sede or '—' }}</dd><dt>Facturas</dt><dd>{{ doc.facturas or '—' }}</dd><dt>Documentos de rechazo</dt><dd>{{ doc.documentos_rechazo or '—' }}</dd>{% endif %}
+  <dt>Registrado por</dt><dd>{{ doc.creado_por.nombre }} · {{ (doc.fecha_registro if tipo == 'd4' else doc.fecha).strftime('%Y-%m-%d %H:%M') }}</dd>
+  {% if tipo == 'd4' %}<dt>Valor total</dt><dd>{{ '{:,.0f}'.format(doc.valor_total or 0) }}</dd>{% endif %}
+  <dt>Observaciones</dt><dd>{{ doc.observaciones or '—' }}</dd>
+</dl>
+<h2>Llantas ({{ doc.llantas|length }})</h2>
+{% set columnas = doc.llantas[0].keys()|reject('in', ['d2_id', 'd3_id'])|list if doc.llantas else [] %}
+<div class="scroll"><table>
+  <tr>{% for c in columnas %}<th>{{ c|replace('_', ' ')|capitalize }}</th>{% endfor %}<th>Ficha</th></tr>
+  {% for ll in doc.llantas %}<tr>{% for c in columnas %}<td>{{ ll[c] if ll[c] is not none else '' }}</td>{% endfor %}
+    <td>{% if ll.d3_id %}<a href="{{ url_for('fichas.detalle', fid=ll.d3_id) }}">FT-{{ '%05d'|format(ll.d3_id) }}</a>{% endif %}</td></tr>{% endfor %}
+</table></div>
+
+{% if tipo == 'd6' %}
+<h2>Entrega al cliente</h2>
+{% if doc.fecha_entrega %}
+  <dl class="datos"><dt>Entregada</dt><dd>{{ doc.fecha_entrega.strftime('%Y-%m-%d %H:%M') }} por {{ doc.entregado_por.nombre }}</dd>
+  <dt>Recibió</dt><dd>{{ doc.firma_nombre or '—' }}</dd></dl>
+  {% if doc.firma_url %}<img class="firma" src="{{ doc.firma_url }}" alt="firma">{% endif %}
+  {% if doc.foto_url %}<p><a href="{{ doc.foto_url }}" target="_blank">Ver remisión firmada</a></p>{% endif %}
+{% elif puede('d6_entregar') %}
+<form method="post" action="{{ url_for('cierre.entregar', did=doc.id) }}" enctype="multipart/form-data" id="form-entrega" class="caja no-print">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Nombre de quien recibe<input name="firma_nombre"></label>
+  <canvas id="firma" class="lienzo"></canvas>
+  <input type="hidden" name="firma_data" id="firma_data">
+  <button type="button" class="sec" id="limpiar-firma">Borrar firma</button>
+  <label>Foto de la remisión firmada y sellada (si firma en físico)<input type="file" name="foto" accept="image/*,application/pdf" capture="environment"></label>
+  <button>Registrar entrega</button>
+</form>
+{% else %}<p>Pendiente de entrega.</p>{% endif %}
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if tipo == 'd6' and not doc.fecha_entrega %}<script>activarFirma('firma', 'firma_data', 'limpiar-firma', 'form-entrega');</script>{% endif %}{% endblock %}

@@ -3,169 +3,93 @@
 -- Generado desde app/models.py con scripts/generar_sql.py. No editar a mano.
 --
 -- Cómo usarlo: Supabase > SQL Editor > New query > pegar todo > Run.
--- Se puede ejecutar varias veces: no borra ni duplica nada.
 --
--- Contenido:
---   1. Catálogos (bases de datos cerradas)
---   2. Usuarios
---   3. Documentos D1 a D6 y sus llantas
---   4. Seguridad: RLS activado en todas las tablas (la API pública de
---      Supabase no puede leer ni escribir; solo la app y el dueño del proyecto)
---   5. Datos iniciales: parches y materias primas
+-- ATENCIÓN: BORRA TODAS LAS TABLAS Y SUS DATOS, MENOS "usuarios".
+-- Los usuarios se conservan, pero quedan sin cliente asignado
+-- (hay que volver a asignárselo desde la app).
 --
--- El primer usuario administrador lo crea la app al arrancar, con las
--- variables ADMIN_EMAIL y ADMIN_PASSWORD de Railway (la contraseña se
--- guarda cifrada, por eso no va en este archivo).
+-- Tablas que crea:
+--   clientes (con sus sedes)
+--   catalogo_llantas, catalogo_reencauche, catalogo_fvu, catalogo_materiales
+--   d1_orden_reencauche ... d6_remision
+-- RLS activado en todas: la API pública de Supabase no tiene acceso,
+-- solo la app y el dueño del proyecto.
 -- =====================================================================
 
 BEGIN;
 
--- Tabla: bandas
-CREATE TABLE IF NOT EXISTS bandas (
+-- 1. Borrar todas las tablas, menos usuarios
+DO $$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables
+           WHERE schemaname = 'public' AND tablename <> 'usuarios' LOOP
+    EXECUTE format('DROP TABLE IF EXISTS public.%I CASCADE', t);
+  END LOOP;
+END $$;
+DO $$
+BEGIN
+  IF to_regclass('public.usuarios') IS NOT NULL THEN
+    UPDATE usuarios SET cliente_id = NULL;
+  END IF;
+END $$;
+
+-- 2. Crear las tablas
+-- Tabla: catalogo_fvu
+CREATE TABLE IF NOT EXISTS catalogo_fvu (
+	codigo VARCHAR(30) NOT NULL, 
+	descripcion VARCHAR(250) NOT NULL, 
+	categoria VARCHAR(120), 
+	PRIMARY KEY (codigo)
+);
+
+-- Tabla: catalogo_llantas
+CREATE TABLE IF NOT EXISTS catalogo_llantas (
 	id SERIAL NOT NULL, 
 	marca VARCHAR(120) NOT NULL, 
-	diseno VARCHAR(120) NOT NULL, 
+	diseno VARCHAR(120), 
+	dimension VARCHAR(60), 
+	rin VARCHAR(20), 
+	PRIMARY KEY (id)
+);
+
+-- Tabla: catalogo_materiales
+CREATE TABLE IF NOT EXISTS catalogo_materiales (
+	id SERIAL NOT NULL, 
+	materia_prima VARCHAR(120) NOT NULL, 
 	referencia VARCHAR(120), 
-	codigo VARCHAR(60) NOT NULL, 
-	ancho NUMERIC(8, 2), 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (codigo)
+	proveedor VARCHAR(200), 
+	marca VARCHAR(120), 
+	costo NUMERIC(14, 2), 
+	lote VARCHAR(60), 
+	PRIMARY KEY (id)
+);
+
+-- Tabla: catalogo_reencauche
+CREATE TABLE IF NOT EXISTS catalogo_reencauche (
+	id SERIAL NOT NULL, 
+	marca VARCHAR(120) NOT NULL, 
+	referencia VARCHAR(120) NOT NULL, 
+	diseno VARCHAR(120), 
+	dimension VARCHAR(60), 
+	rin VARCHAR(20), 
+	PRIMARY KEY (id)
 );
 
 -- Tabla: clientes
 CREATE TABLE IF NOT EXISTS clientes (
 	id SERIAL NOT NULL, 
 	nit VARCHAR(30) NOT NULL, 
-	razon_social VARCHAR(200) NOT NULL, 
+	nombre VARCHAR(200) NOT NULL, 
 	direccion VARCHAR(200), 
+	ciudad VARCHAR(120), 
 	correo_contacto VARCHAR(160), 
 	telefono_contacto VARCHAR(40), 
+	cantidad_sedes INTEGER DEFAULT '0' NOT NULL, 
+	sedes JSONB, 
 	activo BOOLEAN DEFAULT true NOT NULL, 
 	PRIMARY KEY (id), 
 	UNIQUE (nit)
-);
-
--- Tabla: codigos_fvu
-CREATE TABLE IF NOT EXISTS codigos_fvu (
-	id SERIAL NOT NULL, 
-	codigo VARCHAR(30) NOT NULL, 
-	descripcion VARCHAR(250) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (codigo)
-);
-
--- Tabla: disenos_originales
-CREATE TABLE IF NOT EXISTS disenos_originales (
-	id SERIAL NOT NULL, 
-	nombre VARCHAR(120) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (nombre)
-);
-
--- Tabla: distribuidores
-CREATE TABLE IF NOT EXISTS distribuidores (
-	id SERIAL NOT NULL, 
-	nombre VARCHAR(160) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id)
-);
-
--- Tabla: marcas_llanta
-CREATE TABLE IF NOT EXISTS marcas_llanta (
-	id SERIAL NOT NULL, 
-	nombre VARCHAR(120) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (nombre)
-);
-
--- Tabla: materias_primas
-CREATE TABLE IF NOT EXISTS materias_primas (
-	id SERIAL NOT NULL, 
-	nombre VARCHAR(120) NOT NULL, 
-	unidad VARCHAR(10) DEFAULT 'kg' NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (nombre)
-);
-
--- Tabla: medidas
-CREATE TABLE IF NOT EXISTS medidas (
-	id SERIAL NOT NULL, 
-	nombre VARCHAR(40) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (nombre)
-);
-
--- Tabla: motivos_rechazo_obvio
-CREATE TABLE IF NOT EXISTS motivos_rechazo_obvio (
-	id SERIAL NOT NULL, 
-	codigo VARCHAR(30) NOT NULL, 
-	descripcion VARCHAR(250) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (codigo)
-);
-
--- Tabla: parches
-CREATE TABLE IF NOT EXISTS parches (
-	id SERIAL NOT NULL, 
-	referencia VARCHAR(20) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (referencia)
-);
-
--- Tabla: plantas
-CREATE TABLE IF NOT EXISTS plantas (
-	id SERIAL NOT NULL, 
-	nombre VARCHAR(120) NOT NULL, 
-	ciudad VARCHAR(120) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id)
-);
-
--- Tabla: proveedores
-CREATE TABLE IF NOT EXISTS proveedores (
-	id SERIAL NOT NULL, 
-	nit VARCHAR(30), 
-	nombre VARCHAR(200) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id)
-);
-
--- Tabla: puestos_trabajo
-CREATE TABLE IF NOT EXISTS puestos_trabajo (
-	id SERIAL NOT NULL, 
-	nombre VARCHAR(120) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (nombre)
-);
-
--- Tabla: rines
-CREATE TABLE IF NOT EXISTS rines (
-	id SERIAL NOT NULL, 
-	nombre VARCHAR(20) NOT NULL, 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	UNIQUE (nombre)
-);
-
--- Tabla: sedes
-CREATE TABLE IF NOT EXISTS sedes (
-	id SERIAL NOT NULL, 
-	cliente_id INTEGER NOT NULL, 
-	nombre VARCHAR(160) NOT NULL, 
-	direccion VARCHAR(200), 
-	ciudad VARCHAR(120), 
-	activo BOOLEAN DEFAULT true NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(cliente_id) REFERENCES clientes (id)
 );
 
 -- Tabla: usuarios
@@ -179,269 +103,169 @@ CREATE TABLE IF NOT EXISTS usuarios (
 	activo BOOLEAN DEFAULT true NOT NULL, 
 	PRIMARY KEY (id), 
 	UNIQUE (email), 
+	FOREIGN KEY(cliente_id) REFERENCES clientes (id) ON DELETE SET NULL
+);
+
+-- Tabla: d1_orden_reencauche
+CREATE TABLE IF NOT EXISTS d1_orden_reencauche (
+	id SERIAL NOT NULL, 
+	fecha TIMESTAMP WITHOUT TIME ZONE DEFAULT (now() AT TIME ZONE 'America/Bogota') NOT NULL, 
+	rtc_id INTEGER NOT NULL, 
+	cliente_id INTEGER NOT NULL, 
+	sede VARCHAR(160), 
+	cantidad_llantas INTEGER NOT NULL, 
+	llantas_por_rin JSONB NOT NULL, 
+	observaciones TEXT, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(rtc_id) REFERENCES usuarios (id), 
 	FOREIGN KEY(cliente_id) REFERENCES clientes (id)
 );
 
--- Tabla: ordenes_reencauche
-CREATE TABLE IF NOT EXISTS ordenes_reencauche (
-	id SERIAL NOT NULL, 
-	fecha TIMESTAMP WITHOUT TIME ZONE DEFAULT (now() AT TIME ZONE 'America/Bogota') NOT NULL, 
-	creado_por_id INTEGER NOT NULL, 
-	cliente_id INTEGER NOT NULL, 
-	sede_id INTEGER, 
-	observaciones TEXT, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(creado_por_id) REFERENCES usuarios (id), 
-	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
-	FOREIGN KEY(sede_id) REFERENCES sedes (id)
-);
-
--- Tabla: ordenes_produccion
-CREATE TABLE IF NOT EXISTS ordenes_produccion (
-	id SERIAL NOT NULL, 
-	fecha TIMESTAMP WITHOUT TIME ZONE DEFAULT (now() AT TIME ZONE 'America/Bogota') NOT NULL, 
-	orden_reencauche_id INTEGER NOT NULL, 
-	cliente_id INTEGER NOT NULL, 
-	sede_id INTEGER NOT NULL, 
-	planta_id INTEGER NOT NULL, 
-	distribuidor_id INTEGER, 
-	operador_id INTEGER NOT NULL, 
-	observaciones TEXT, 
-	firma_nombre VARCHAR(160), 
-	firma_url VARCHAR(500), 
-	foto_url VARCHAR(500), 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(orden_reencauche_id) REFERENCES ordenes_reencauche (id), 
-	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
-	FOREIGN KEY(sede_id) REFERENCES sedes (id), 
-	FOREIGN KEY(planta_id) REFERENCES plantas (id), 
-	FOREIGN KEY(distribuidor_id) REFERENCES distribuidores (id), 
-	FOREIGN KEY(operador_id) REFERENCES usuarios (id)
-);
-
--- Tabla: ordenes_reencauche_items
-CREATE TABLE IF NOT EXISTS ordenes_reencauche_items (
-	id SERIAL NOT NULL, 
-	orden_id INTEGER NOT NULL, 
-	rin_id INTEGER NOT NULL, 
-	cantidad INTEGER NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(orden_id) REFERENCES ordenes_reencauche (id), 
-	FOREIGN KEY(rin_id) REFERENCES rines (id)
-);
-
--- Tabla: documentos_rechazo
-CREATE TABLE IF NOT EXISTS documentos_rechazo (
-	id SERIAL NOT NULL, 
-	orden_produccion_id INTEGER NOT NULL, 
-	cliente_id INTEGER NOT NULL, 
-	creado_por_id INTEGER NOT NULL, 
-	fecha TIMESTAMP WITHOUT TIME ZONE DEFAULT (now() AT TIME ZONE 'America/Bogota') NOT NULL, 
-	observaciones TEXT, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(orden_produccion_id) REFERENCES ordenes_produccion (id), 
-	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
-	FOREIGN KEY(creado_por_id) REFERENCES usuarios (id)
-);
-
--- Tabla: facturas
-CREATE TABLE IF NOT EXISTS facturas (
+-- Tabla: d4_factura
+CREATE TABLE IF NOT EXISTS d4_factura (
 	id SERIAL NOT NULL, 
 	numero_factura VARCHAR(40) NOT NULL, 
 	fecha_factura DATE NOT NULL, 
-	orden_produccion_id INTEGER NOT NULL, 
+	numero_op INTEGER NOT NULL, 
 	cliente_id INTEGER NOT NULL, 
+	llantas JSONB NOT NULL, 
+	valor_total NUMERIC(14, 2), 
+	observaciones TEXT, 
 	creado_por_id INTEGER NOT NULL, 
 	fecha_registro TIMESTAMP WITHOUT TIME ZONE DEFAULT (now() AT TIME ZONE 'America/Bogota') NOT NULL, 
-	observaciones TEXT, 
 	PRIMARY KEY (id), 
 	UNIQUE (numero_factura), 
-	FOREIGN KEY(orden_produccion_id) REFERENCES ordenes_produccion (id), 
 	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
 	FOREIGN KEY(creado_por_id) REFERENCES usuarios (id)
 );
 
--- Tabla: llantas_op
-CREATE TABLE IF NOT EXISTS llantas_op (
+-- Tabla: d5_documento_rechazo
+CREATE TABLE IF NOT EXISTS d5_documento_rechazo (
 	id SERIAL NOT NULL, 
-	orden_id INTEGER NOT NULL, 
-	tipo_servicio VARCHAR(20) NOT NULL, 
-	serie VARCHAR(60) NOT NULL, 
-	marca_id INTEGER NOT NULL, 
-	medida_id INTEGER NOT NULL, 
-	rin_id INTEGER NOT NULL, 
-	banda_id INTEGER NOT NULL, 
-	estado VARCHAR(40) DEFAULT 'Recolectada' NOT NULL, 
-	fecha_ingreso_planta DATE, 
-	ingreso_planta_por_id INTEGER, 
-	fecha_ingreso_produccion TIMESTAMP WITHOUT TIME ZONE, 
-	ingreso_produccion_por_id INTEGER, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(orden_id) REFERENCES ordenes_produccion (id), 
-	FOREIGN KEY(marca_id) REFERENCES marcas_llanta (id), 
-	FOREIGN KEY(medida_id) REFERENCES medidas (id), 
-	FOREIGN KEY(rin_id) REFERENCES rines (id), 
-	FOREIGN KEY(banda_id) REFERENCES bandas (id), 
-	FOREIGN KEY(ingreso_planta_por_id) REFERENCES usuarios (id), 
-	FOREIGN KEY(ingreso_produccion_por_id) REFERENCES usuarios (id)
-);
-
--- Tabla: rechazos_obvios
-CREATE TABLE IF NOT EXISTS rechazos_obvios (
-	id SERIAL NOT NULL, 
-	orden_id INTEGER NOT NULL, 
-	serie VARCHAR(60), 
-	codigo VARCHAR(30) NOT NULL, 
-	observacion VARCHAR(250), 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(orden_id) REFERENCES ordenes_produccion (id)
-);
-
--- Tabla: remisiones
-CREATE TABLE IF NOT EXISTS remisiones (
-	id SERIAL NOT NULL, 
-	orden_produccion_id INTEGER NOT NULL, 
+	numero_op INTEGER NOT NULL, 
 	cliente_id INTEGER NOT NULL, 
+	llantas JSONB NOT NULL, 
+	observaciones TEXT, 
 	creado_por_id INTEGER NOT NULL, 
 	fecha TIMESTAMP WITHOUT TIME ZONE DEFAULT (now() AT TIME ZONE 'America/Bogota') NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
+	FOREIGN KEY(creado_por_id) REFERENCES usuarios (id)
+);
+
+-- Tabla: d6_remision
+CREATE TABLE IF NOT EXISTS d6_remision (
+	id SERIAL NOT NULL, 
+	numero_op INTEGER NOT NULL, 
+	cliente_id INTEGER NOT NULL, 
+	sede VARCHAR(160), 
+	facturas VARCHAR(300), 
+	documentos_rechazo VARCHAR(300), 
+	llantas JSONB NOT NULL, 
+	observaciones TEXT, 
+	creado_por_id INTEGER NOT NULL, 
+	fecha TIMESTAMP WITHOUT TIME ZONE DEFAULT (now() AT TIME ZONE 'America/Bogota') NOT NULL, 
+	entregado_por_id INTEGER, 
+	fecha_entrega TIMESTAMP WITHOUT TIME ZONE, 
 	firma_nombre VARCHAR(160), 
 	firma_url VARCHAR(500), 
 	foto_url VARCHAR(500), 
-	observaciones TEXT, 
 	PRIMARY KEY (id), 
-	FOREIGN KEY(orden_produccion_id) REFERENCES ordenes_produccion (id), 
 	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
-	FOREIGN KEY(creado_por_id) REFERENCES usuarios (id)
+	FOREIGN KEY(creado_por_id) REFERENCES usuarios (id), 
+	FOREIGN KEY(entregado_por_id) REFERENCES usuarios (id)
 );
 
--- Tabla: documentos_rechazo_llantas
-CREATE TABLE IF NOT EXISTS documentos_rechazo_llantas (
+-- Tabla: d2_orden_produccion
+CREATE TABLE IF NOT EXISTS d2_orden_produccion (
 	id SERIAL NOT NULL, 
-	documento_id INTEGER NOT NULL, 
-	llanta_id INTEGER NOT NULL, 
+	numero_op INTEGER NOT NULL, 
+	fecha TIMESTAMP WITHOUT TIME ZONE DEFAULT (now() AT TIME ZONE 'America/Bogota') NOT NULL, 
+	d1_id INTEGER NOT NULL, 
+	cliente_id INTEGER NOT NULL, 
+	sede VARCHAR(160) NOT NULL, 
+	planta VARCHAR(60) NOT NULL, 
+	distribuidor VARCHAR(160), 
+	operador_id INTEGER NOT NULL, 
+	tipo_servicio VARCHAR(20), 
+	serie VARCHAR(60), 
+	marca VARCHAR(120), 
+	medida VARCHAR(60), 
+	rin VARCHAR(20), 
+	banda_id INTEGER, 
+	banda_solicitada VARCHAR(200), 
+	codigo_rechazo VARCHAR(30), 
+	observacion_llanta VARCHAR(250), 
+	estado VARCHAR(40) DEFAULT 'Recolectada' NOT NULL, 
+	fecha_ingreso_planta DATE, 
+	fecha_ingreso_produccion TIMESTAMP WITHOUT TIME ZONE, 
+	observaciones TEXT, 
+	firma_nombre VARCHAR(160), 
+	firma_url VARCHAR(500), 
+	foto_url VARCHAR(500), 
 	PRIMARY KEY (id), 
-	FOREIGN KEY(documento_id) REFERENCES documentos_rechazo (id), 
-	UNIQUE (llanta_id), 
-	FOREIGN KEY(llanta_id) REFERENCES llantas_op (id)
+	FOREIGN KEY(d1_id) REFERENCES d1_orden_reencauche (id), 
+	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
+	FOREIGN KEY(operador_id) REFERENCES usuarios (id), 
+	FOREIGN KEY(banda_id) REFERENCES catalogo_reencauche (id) ON DELETE SET NULL
 );
+CREATE INDEX IF NOT EXISTS ix_d2_orden_produccion_numero_op ON d2_orden_produccion (numero_op);
 
--- Tabla: facturas_llantas
-CREATE TABLE IF NOT EXISTS facturas_llantas (
+-- Tabla: d3_ficha_trabajo
+CREATE TABLE IF NOT EXISTS d3_ficha_trabajo (
 	id SERIAL NOT NULL, 
-	factura_id INTEGER NOT NULL, 
-	llanta_id INTEGER NOT NULL, 
-	precio NUMERIC(14, 2), 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(factura_id) REFERENCES facturas (id), 
-	UNIQUE (llanta_id), 
-	FOREIGN KEY(llanta_id) REFERENCES llantas_op (id)
-);
-
--- Tabla: fichas_trabajo
-CREATE TABLE IF NOT EXISTS fichas_trabajo (
-	id SERIAL NOT NULL, 
-	llanta_id INTEGER NOT NULL, 
-	supervisor_id INTEGER NOT NULL, 
+	d2_id INTEGER NOT NULL, 
+	numero_op INTEGER NOT NULL, 
+	cliente_id INTEGER NOT NULL, 
+	serie VARCHAR(60), 
+	marca VARCHAR(120), 
+	medida VARCHAR(60), 
+	rin VARCHAR(20), 
+	banda_solicitada VARCHAR(200), 
+	fecha_inicio TIMESTAMP WITHOUT TIME ZONE, 
 	codigo_producto VARCHAR(60) NOT NULL, 
-	diseno_original_id INTEGER NOT NULL, 
+	diseno_original VARCHAR(120) NOT NULL, 
 	dot VARCHAR(30) NOT NULL, 
 	serial VARCHAR(60) NOT NULL, 
 	banda_id INTEGER, 
-	ancho_banda NUMERIC(8, 2), 
+	banda_codigo VARCHAR(120), 
+	ancho_banda VARCHAR(60), 
 	peso_banda NUMERIC(8, 3), 
 	lote_banda VARCHAR(60), 
+	caucho_kg NUMERIC(8, 3), 
+	goma_kg NUMERIC(8, 3), 
+	cemento_kg NUMERIC(8, 3), 
+	disolvente_kg NUMERIC(8, 3), 
+	parches JSONB, 
 	resultado VARCHAR(20) NOT NULL, 
 	codigo_fvu VARCHAR(30), 
-	puesto_rechazo_id INTEGER, 
 	observaciones TEXT, 
+	supervisor_id INTEGER NOT NULL, 
 	fecha_finalizacion TIMESTAMP WITHOUT TIME ZONE DEFAULT (now() AT TIME ZONE 'America/Bogota') NOT NULL, 
 	PRIMARY KEY (id), 
-	UNIQUE (llanta_id), 
-	FOREIGN KEY(llanta_id) REFERENCES llantas_op (id), 
-	FOREIGN KEY(supervisor_id) REFERENCES usuarios (id), 
-	FOREIGN KEY(diseno_original_id) REFERENCES disenos_originales (id), 
-	FOREIGN KEY(banda_id) REFERENCES bandas (id), 
-	FOREIGN KEY(puesto_rechazo_id) REFERENCES puestos_trabajo (id)
+	UNIQUE (d2_id), 
+	FOREIGN KEY(d2_id) REFERENCES d2_orden_produccion (id), 
+	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
+	FOREIGN KEY(banda_id) REFERENCES catalogo_reencauche (id) ON DELETE SET NULL, 
+	FOREIGN KEY(supervisor_id) REFERENCES usuarios (id)
 );
 
--- Tabla: remisiones_llantas
-CREATE TABLE IF NOT EXISTS remisiones_llantas (
-	id SERIAL NOT NULL, 
-	remision_id INTEGER NOT NULL, 
-	llanta_id INTEGER NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(remision_id) REFERENCES remisiones (id), 
-	UNIQUE (llanta_id), 
-	FOREIGN KEY(llanta_id) REFERENCES llantas_op (id)
-);
+-- 3. Volver a enlazar usuarios con clientes
+ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_cliente_id_fkey;
+ALTER TABLE usuarios ADD CONSTRAINT usuarios_cliente_id_fkey FOREIGN KEY (cliente_id) REFERENCES clientes (id) ON DELETE SET NULL;
 
--- Tabla: consumos_materia
-CREATE TABLE IF NOT EXISTS consumos_materia (
-	id SERIAL NOT NULL, 
-	ficha_id INTEGER NOT NULL, 
-	materia_id INTEGER NOT NULL, 
-	kg NUMERIC(8, 3) NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(ficha_id) REFERENCES fichas_trabajo (id), 
-	FOREIGN KEY(materia_id) REFERENCES materias_primas (id)
-);
-
--- Tabla: consumos_parche
-CREATE TABLE IF NOT EXISTS consumos_parche (
-	id SERIAL NOT NULL, 
-	ficha_id INTEGER NOT NULL, 
-	parche_id INTEGER NOT NULL, 
-	cantidad INTEGER NOT NULL, 
-	PRIMARY KEY (id), 
-	FOREIGN KEY(ficha_id) REFERENCES fichas_trabajo (id), 
-	FOREIGN KEY(parche_id) REFERENCES parches (id)
-);
-
--- Seguridad: RLS sin políticas = la API REST de Supabase no tiene acceso
-ALTER TABLE "bandas" ENABLE ROW LEVEL SECURITY;
+-- 4. Seguridad: RLS sin políticas = la API REST de Supabase no tiene acceso
+ALTER TABLE "catalogo_fvu" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "catalogo_llantas" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "catalogo_materiales" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "catalogo_reencauche" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "clientes" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "codigos_fvu" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "disenos_originales" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "distribuidores" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "marcas_llanta" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "materias_primas" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "medidas" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "motivos_rechazo_obvio" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "parches" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "plantas" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "proveedores" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "puestos_trabajo" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "rines" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "sedes" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "usuarios" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "ordenes_reencauche" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "ordenes_produccion" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "ordenes_reencauche_items" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "documentos_rechazo" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "facturas" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "llantas_op" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "rechazos_obvios" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "remisiones" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "documentos_rechazo_llantas" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "facturas_llantas" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "fichas_trabajo" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "remisiones_llantas" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "consumos_materia" ENABLE ROW LEVEL SECURITY;
-ALTER TABLE "consumos_parche" ENABLE ROW LEVEL SECURITY;
-
--- Datos iniciales
-INSERT INTO parches (referencia, activo) VALUES ('8', true) ON CONFLICT (referencia) DO NOTHING;
-INSERT INTO parches (referencia, activo) VALUES ('20', true) ON CONFLICT (referencia) DO NOTHING;
-INSERT INTO parches (referencia, activo) VALUES ('22', true) ON CONFLICT (referencia) DO NOTHING;
-INSERT INTO parches (referencia, activo) VALUES ('35', true) ON CONFLICT (referencia) DO NOTHING;
-INSERT INTO parches (referencia, activo) VALUES ('40', true) ON CONFLICT (referencia) DO NOTHING;
-INSERT INTO parches (referencia, activo) VALUES ('42', true) ON CONFLICT (referencia) DO NOTHING;
-INSERT INTO parches (referencia, activo) VALUES ('44', true) ON CONFLICT (referencia) DO NOTHING;
-INSERT INTO parches (referencia, activo) VALUES ('46', true) ON CONFLICT (referencia) DO NOTHING;
-INSERT INTO materias_primas (nombre, unidad, activo) VALUES ('Caucho', 'kg', true) ON CONFLICT (nombre) DO NOTHING;
-INSERT INTO materias_primas (nombre, unidad, activo) VALUES ('Goma', 'kg', true) ON CONFLICT (nombre) DO NOTHING;
-INSERT INTO materias_primas (nombre, unidad, activo) VALUES ('Cemento', 'kg', true) ON CONFLICT (nombre) DO NOTHING;
-INSERT INTO materias_primas (nombre, unidad, activo) VALUES ('Disolvente', 'kg', true) ON CONFLICT (nombre) DO NOTHING;
-INSERT INTO materias_primas (nombre, unidad, activo) VALUES ('Orbicushion', 'kg', true) ON CONFLICT (nombre) DO NOTHING;
+ALTER TABLE "d1_orden_reencauche" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "d4_factura" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "d5_documento_rechazo" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "d6_remision" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "d2_orden_produccion" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "d3_ficha_trabajo" ENABLE ROW LEVEL SECURITY;
 
 COMMIT;

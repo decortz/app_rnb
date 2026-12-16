@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block contenido %}
+<h1>Nuevo: {{ conf.nombre }}</h1>
+<p>{{ conf.ayuda }} Elija la orden de producción.</p>
+<div class="scroll"><table>
+  <tr><th>Orden</th><th>Cliente</th><th>Sede</th><th>Llantas pendientes</th><th></th></tr>
+  {% for op, n in ordenes %}
+  <tr><td>{{ op.consecutivo }}</td><td>{{ op.cab.cliente.nombre }}</td><td>{{ op.cab.sede }}</td><td>{{ n }}</td>
+      <td><a class="boton" href="?op={{ op.numero_op }}">Elegir</a></td></tr>
+  {% else %}<tr><td colspan="5">No hay órdenes con llantas pendientes para este documento.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

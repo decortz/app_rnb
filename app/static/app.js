@@ -29,16 +29,16 @@ document.addEventListener('click', e => {
   if (b.classList && b.classList.contains('quitar')) b.closest('tr').remove();
 });
 
-// Sedes del cliente elegido
+// Sedes del cliente elegido (la API devuelve la lista de nombres)
 function cargarSedes(clienteId, sedeId) {
   const c = document.getElementById(clienteId), s = document.getElementById(sedeId);
   async function cargar() {
     s.innerHTML = '<option value="">—</option>';
     if (!c.value) return;
     const r = await fetch('/api/sedes/' + c.value);
-    (await r.json()).forEach(x => {
-      const o = new Option(x.nombre, x.id);
-      if (String(x.id) === s.dataset.valor) o.selected = true;
+    (await r.json()).forEach(nombre => {
+      const o = new Option(nombre, nombre);
+      if (nombre === s.dataset.valor) o.selected = true;
       s.add(o);
     });
   }
@@ -67,8 +67,10 @@ function activarFirma(canvasId, inputId, limpiarId, formId) {
   ajustar();
 }
 
-// D2: primero se eligen los servicios y la cantidad; luego aparece una fila por llanta
-function activarServicios(tipos) {
+// D2: primero se eligen los servicios y la cantidad; luego aparece una fila por llanta.
+// prepararFila(tr) llena las listas dependientes de cada fila nueva.
+function activarServicios(tipos, prepararFila) {
+  prepararFila = prepararFila || (() => {});
   function tabla(t) { return document.getElementById('tabla-' + t).querySelector('tbody'); }
   function filas(t) { return [...tabla(t).querySelectorAll('tr')].filter(tr => tr.querySelector('td')); }
   function numerar(t) { filas(t).forEach((tr, i) => tr.querySelector('.num').textContent = i + 1); }
@@ -84,9 +86,8 @@ function activarServicios(tipos) {
     let actuales = filas(t);
     while (actuales.length < n) {
       const fila = document.getElementById('fila-' + t).content.firstElementChild.cloneNode(true);
-      tabla(t).appendChild(fila); actuales = filas(t);
+      tabla(t).appendChild(fila); prepararFila(fila); actuales = filas(t);
     }
-    // Solo se quitan filas vacías del final, para no borrar datos digitados
     while (actuales.length > n) {
       const ultima = actuales[actuales.length - 1];
       const conDatos = [...ultima.querySelectorAll('input:not([type=hidden]), select')].some(c => c.value);
@@ -103,6 +104,7 @@ function activarServicios(tipos) {
     document.getElementById('conteo').textContent = partes.length ? 'Total por servicio · ' + partes.join(' · ') : '';
   }
   tipos.forEach(t => {
+    filas(t).forEach(prepararFila);
     document.getElementById('srv-' + t).addEventListener('change', () => sincronizar(t));
     document.getElementById('cant-' + t).addEventListener('input', () => sincronizar(t));
     tabla(t).addEventListener('click', e => {
@@ -114,12 +116,71 @@ function activarServicios(tipos) {
     });
     sincronizar(t);
   });
+  // Copia marca, medida, rin y banda de la primera llanta a las demás
   document.addEventListener('click', e => {
     const t = e.target.dataset && e.target.dataset.copiar;
     if (!t) return;
     const fs = filas(t);
     if (!fs.length) return;
     const origen = fs[0].querySelectorAll('select');
-    fs.slice(1).forEach(tr => tr.querySelectorAll('select').forEach((s, i) => s.value = origen[i].value));
+    fs.slice(1).forEach(tr => {
+      tr.querySelectorAll('select').forEach((s, i) => s.dataset.valor = origen[i].value);
+      prepararFila(tr);
+    });
   });
+}
+
+// Listas dependientes de la D2: medida según la marca (catalogo_llantas) y banda según el rin
+// (catalogo_reencauche; las bandas sin rin sirven para todos).
+function listasLlanta(marcas, bandas) {
+  function opciones(select, valores, valor) {
+    select.innerHTML = '<option value="">—</option>';
+    valores.forEach(v => { const o = new Option(v[1], v[0]); if (String(v[0]) === String(valor)) o.selected = true; select.add(o); });
+  }
+  function llenarMedidas(tr, valor) {
+    const marca = tr.querySelector('[name="ll_marca[]"]').value;
+    opciones(tr.querySelector('[name="ll_medida[]"]'), (marcas[marca] || []).map(m => [m, m]), valor);
+  }
+  function llenarBandas(tr, valor) {
+    const rin = tr.querySelector('[name="ll_rin[]"]').value;
+    const lista = bandas.filter(b => rin && (!b.rin || b.rin === rin)).map(b => [b.id, b.texto]);
+    opciones(tr.querySelector('[name="ll_banda[]"]'), lista, valor);
+  }
+  function prepararFila(tr) {
+    const marca = tr.querySelector('[name="ll_marca[]"]');
+    const rin = tr.querySelector('[name="ll_rin[]"]');
+    if (!marca) return;
+    if (marca.dataset.valor !== undefined) marca.value = marca.dataset.valor;
+    if (rin.dataset.valor !== undefined) rin.value = rin.dataset.valor;
+    llenarMedidas(tr, tr.querySelector('[name="ll_medida[]"]').dataset.valor);
+    llenarBandas(tr, tr.querySelector('[name="ll_banda[]"]').dataset.valor);
+  }
+  document.addEventListener('change', e => {
+    const tr = e.target.closest && e.target.closest('tr');
+    if (!tr) return;
+    if (e.target.name === 'll_marca[]') llenarMedidas(tr, '');
+    if (e.target.name === 'll_rin[]') llenarBandas(tr, '');
+  });
+  return prepararFila;
+}
+
+// Muestra tantas filas como indique un campo de cantidad (sin borrar filas con datos)
+function filasPorCantidad(cantidadId, tablaId, plantillaId) {
+  const cant = document.getElementById(cantidadId);
+  const tbody = document.getElementById(tablaId).querySelector('tbody');
+  const filas = () => [...tbody.querySelectorAll('tr')].filter(tr => tr.querySelector('td'));
+  function ajustar() {
+    const n = Math.max(0, Math.min(200, parseInt(cant.value || 0)));
+    let fs = filas();
+    while (fs.length < n) { tbody.appendChild(document.getElementById(plantillaId).content.firstElementChild.cloneNode(true)); fs = filas(); }
+    while (fs.length > n) {
+      const ultima = fs[fs.length - 1];
+      const conDatos = [...ultima.querySelectorAll('input:not([type=hidden]), select')].some(c => c.value);
+      if (conDatos && !confirm('La fila ' + fs.length + ' tiene datos. ¿Quitarla?')) { cant.value = fs.length; break; }
+      ultima.remove(); fs = filas();
+    }
+    fs.forEach((tr, i) => { const n = tr.querySelector('.num'); if (n) n.textContent = i + 1; });
+  }
+  cant.addEventListener('input', ajustar);
+  ajustar();
 }

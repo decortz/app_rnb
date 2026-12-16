@@ -1,22 +1,38 @@
 {% extends "base.html" %}
 {% block contenido %}
-<div class="titulo"><h1>{% if current_user.rol == 'cliente' %}Mis llantas en proceso{% else %}Órdenes de producción{% endif %}</h1>
+<div class="titulo"><h1>{% if current_user.rol == 'cliente' %}Mis llantas{% else %}D2 · Órdenes de producción{% endif %}</h1>
   <div>
-    <a class="boton sec" href="?formato=csv">CSV</a>
-    <a class="boton sec" href="?formato=xlsx">Excel</a>
+    <a class="boton sec" href="?formato=csv&buscar={{ buscar }}">CSV</a>
+    <a class="boton sec" href="?formato=xlsx&buscar={{ buscar }}">Excel</a>
     {% if puede('d2_crear') %}<a class="boton" href="{{ url_for('ordenes.d2_nueva') }}">+ Nueva</a>{% endif %}
   </div>
 </div>
-<table>
+<form method="get" class="buscar">
+  <input name="buscar" value="{{ buscar }}" placeholder="Buscar por serie de la llanta o número de orden (ej. 12 u OP-00012)">
+  <button>Buscar</button>{% if buscar %} <a href="{{ url_for('ordenes.d2_lista') }}">Ver todo</a>{% endif %}
+</form>
+{% if buscar %}
+<h2>Llantas encontradas ({{ llantas_encontradas|length }})</h2>
+<div class="scroll"><table>
+  <tr><th>Orden</th><th>Serie</th><th>Medida</th><th>Rin</th><th>Banda</th><th>Estado</th><th>Ingreso a planta</th></tr>
+  {% for ll in llantas_encontradas %}
+  <tr><td><a href="{{ url_for('ordenes.d2_detalle', numero=ll.numero_op) }}">{{ ll.consecutivo }}</a></td><td>{{ ll.serie or '—' }}</td>
+      <td>{{ ll.medida or '' }}</td><td>{{ ll.rin or '' }}</td><td>{{ ll.banda_solicitada or '' }}</td>
+      <td><span class="estado">{{ ll.estado }}</span></td><td>{{ ll.fecha_ingreso_planta or '' }}</td></tr>
+  {% else %}<tr><td colspan="7">No se encontraron llantas.</td></tr>{% endfor %}
+</table></div>
+{% else %}
+<div class="scroll"><table>
   <tr><th>N°</th><th>Fecha</th><th>OR</th><th>Cliente</th><th>Sede</th><th>Planta</th><th>Llantas</th><th>Rechazos</th><th>Firma</th></tr>
   {% for o in ordenes %}
   <tr>
-    <td><a href="{{ url_for('ordenes.d2_detalle', oid=o.id) }}">{{ o.consecutivo }}</a></td>
-    <td>{{ o.fecha.strftime('%Y-%m-%d') }}</td><td>{{ o.orden_reencauche.consecutivo }}</td>
-    <td>{{ o.cliente.razon_social }}</td><td>{{ o.sede.nombre }}</td><td>{{ o.planta }}</td>
+    <td><a href="{{ url_for('ordenes.d2_detalle', numero=o.numero_op) }}">{{ o.consecutivo }}</a></td>
+    <td>{{ o.cab.fecha.strftime('%Y-%m-%d') }}</td><td>{{ o.cab.d1.consecutivo }}</td>
+    <td>{{ o.cab.cliente.nombre }}</td><td>{{ o.cab.sede }}</td><td>{{ o.cab.planta }}</td>
     <td>{{ o.llantas|length }}</td><td>{{ o.rechazos|length }}</td>
-    <td>{{ 'Digital' if o.firma_url else '' }}{{ ' / ' if o.firma_url and o.foto_url else '' }}{{ 'Foto' if o.foto_url else '' }}</td>
+    <td>{{ 'Digital' if o.cab.firma_url else '' }}{{ ' / ' if o.cab.firma_url and o.cab.foto_url else '' }}{{ 'Foto' if o.cab.foto_url else '' }}</td>
   </tr>
   {% else %}<tr><td colspan="9">Sin órdenes.</td></tr>{% endfor %}
-</table>
+</table></div>
+{% endif %}
 {% endblock %}

@@ -10,54 +10,48 @@ Tecnología: Python (Flask), PostgreSQL en Supabase, despliegue en Railway.
 
 ## Estado
 
-**Fase 1 (lista):**
-- Usuarios y roles (administrador, RTC, cliente, operador y coordinador logístico,
-  supervisor de planta, auxiliar administrativo, costos e inventarios).
-- Catálogos: clientes (NIT, nombre, dirección, correo y teléfono de contacto) y sus sedes,
-  plantas, distribuidores, marcas, medidas, rines, bandas, diseños originales, puestos de
-  trabajo, parches, proveedores y materias primas. Los parches (8, 20, 22, 35, 40, 42, 44, 46)
-  y las materias primas (caucho, goma, cemento, disolvente, orbicushion) se cargan solos.
-- D1 Orden de reencauche (líneas de rin y cantidad).
-- D2 Orden de producción: hereda cliente y sede de la D1; primero se elige el servicio
-  (Reencauche, PAT o los dos) y la cantidad de cada uno, y luego aparece una fila por llanta.
-  Rechazos obvios, firma en pantalla o foto de la hoja firmada y sellada.
-  Solo coordinación logística y el administrador la modifican.
-- Descarga de todas las listas en CSV y Excel.
+**Base de datos (12 tablas):**
+- `usuarios` y `clientes` (todos los datos del cliente, la cantidad de sedes y las sedes,
+  que se crean junto con el cliente).
+- Catálogos fijos:
+  - `catalogo_llantas` (marca de la carcasa, diseño original, dimensión / medida, rin)
+  - `catalogo_reencauche` (marca, referencia o código de banda, diseño, dimensión, rin)
+  - `catalogo_fvu` (código, descripción, categoría)
+  - `catalogo_materiales` (materia prima, referencia, proveedor, marca, costo, lote;
+    los parches son las filas con materia prima "Parche")
+- Documentos: `d1_orden_reencauche`, `d2_orden_produccion` (una fila por llanta, así el
+  cliente la busca por serie o por número de orden), `d3_ficha_trabajo` (una por llanta),
+  `d4_factura`, `d5_documento_rechazo` y `d6_remision` (sus llantas se guardan dentro del
+  documento, copiadas de D2 y D3).
+- Plantas: lista fija (Zona Franca (Cota), Tubará (Barranquilla), Duitama, Cali, Medellín).
 
-**Fase 2 (lista):**
-- Estados de cada llanta, que el cliente ve en su orden:
-  Recolectada (D2) → Ingresó a planta (el operador registra la fecha) → Ingresó a producción
-  (el operador la entrega a industria; queda la fecha y hora) → Finalizada / Rechazada (D3)
-  → En proceso de facturación (D4) → En proceso de entrega (D5 / D6).
-- D3 Ficha de trabajo, una por llanta de reencauche, la llena el supervisor de planta:
-  código de producto terminado, diseño original, DOT, serial interno, banda aplicada
-  (avisa si es distinta a la solicitada; el ancho sale del catálogo), peso y lote de banda,
-  consumos en kg, parches, resultado y, si es rechazo, código FVU y puesto.
-  Si el serial ya tuvo reencauches anteriores, la ficha lo indica (vidas de la llanta).
+**Qué sale de dónde:**
+- Marca y medida de la llanta: `catalogo_llantas` (la medida se filtra por marca).
+- Diseño original (D3): `catalogo_llantas`, filtrado por la marca de la llanta.
+- Rin (D1, D2): `catalogo_reencauche`. La banda se filtra por el rin elegido.
+- Códigos de rechazo (D2 rechazo obvio, D3): `catalogo_fvu`.
+- Parches (D3): `catalogo_materiales`.
 
-**Provisional:** los códigos de rechazo (FVU y rechazo obvio) se escriben a mano hasta que
-las listas estén en Supabase. El PAT (garantía) se registra en la D2 pero no pasa por ficha
-de trabajo: tendrá su propio flujo.
+**Estados de cada llanta (los ve el cliente):**
+Recolectada (D2) → Ingresó a planta (el operador registra la fecha) → Ingresó a producción
+→ Finalizada / Rechazada (D3) → En proceso de facturación (D4) → En proceso de entrega
+(D5 / D6) → Entregada (cuando el cliente firma la remisión).
+Los rechazos obvios del patio quedan en D2 con el estado "Rechazo obvio".
+El PAT (garantía) se registra en la D2 pero no pasa por ficha de trabajo.
 
-**Siguientes fases:** D7 inventarios y costos (descargue de los consumos de la D3),
-D4 / D5 / D6, reportes.
-
-**Base de datos:** al arrancar, la app crea las tablas nuevas y agrega las columnas nuevas a
-las tablas existentes. No cambia tipos ni borra columnas.
+**Siguientes fases:** D7 inventarios y costos, reportes.
 
 ## Puesta en marcha
 
 ### 1. Supabase: crear las tablas
 1. Supabase > **SQL Editor** > **New query**.
 2. Pegar todo el contenido de [`docs/sql/esquema_supabase.sql`](docs/sql/esquema_supabase.sql) y dar **Run**.
-   Crea los catálogos, la tabla de usuarios y los documentos D1 a D6 con sus relaciones,
-   activa la seguridad (RLS) y carga parches y materias primas. Se puede volver a correr sin
-   borrar ni duplicar nada.
+   **Borra todas las tablas y sus datos, menos `usuarios`**, y crea las 12 tablas con la
+   seguridad (RLS) activada. Los usuarios quedan sin cliente asignado.
 3. **Storage** > **New bucket** > nombre `documentos`, marcado como público (firmas y fotos).
 
-Los catálogos (marcas, medidas, rines, bandas, códigos FVU, rechazo obvio, etc.) se pueden
-cargar directo en Supabase con **Table Editor > Insert > Import data from CSV**, o desde la
-app en **Catálogos**.
+Los catálogos se cargan desde la app en **Catálogos**, o directo en Supabase con
+**Table Editor > Insert > Import data from CSV**.
 
 Si se cambian los modelos de la app, se regenera el SQL con `python scripts/generar_sql.py`.
 

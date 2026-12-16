@@ -96,5 +96,5 @@ def usuario_form(uid=None):
             db.session.commit()
             flash("Usuario guardado.", "ok")
             return redirect(url_for("auth.usuarios"))
-    clientes = Cliente.query.filter_by(activo=True).order_by(Cliente.razon_social).all()
+    clientes = Cliente.query.filter_by(activo=True).order_by(Cliente.nombre).all()
     return render_template("usuarios/form.html", u=u, clientes=clientes)

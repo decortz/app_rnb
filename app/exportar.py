@@ -8,6 +8,13 @@ from openpyxl import Workbook
 from .models import ahora
 
 
+def _celda(v):
+    """openpyxl no acepta todos los tipos (p. ej. Decimal sí, listas no)."""
+    if isinstance(v, (list, dict)):
+        return str(v)
+    return v
+
+
 def exportar(filas: list[dict], nombre: str, formato: str) -> Response:
     columnas = list(filas[0].keys()) if filas else []
     sello = ahora().strftime("%Y%m%d_%H%M")
@@ -17,7 +24,7 @@ def exportar(filas: list[dict], nombre: str, formato: str) -> Response:
         ws.title = nombre[:30]
         ws.append(columnas)
         for f in filas:
-            ws.append([f[c] for c in columnas])
+            ws.append([_celda(f[c]) for c in columnas])
         buf = io.BytesIO()
         wb.save(buf)
         return Response(
@@ -35,3 +42,19 @@ def exportar(filas: list[dict], nombre: str, formato: str) -> Response:
         mimetype="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename={nombre}_{sello}.csv"},
     )
+
+
+def _texto(v):
+    """Listas guardadas dentro de una fila (llantas, parches, sedes) como texto legible."""
+    if isinstance(v, list):
+        return " | ".join(", ".join(f"{k}: {x}" for k, x in d.items()) if isinstance(d, dict)
+                          else str(d) for d in v)
+    return v
+
+
+def filas_tabla(registros):
+    """Todas las columnas de la tabla, con el mismo nombre que en Supabase."""
+    if not registros:
+        return []
+    columnas = [c.name for c in registros[0].__table__.columns]
+    return [{c: _texto(getattr(r, c)) for c in columnas} for r in registros]

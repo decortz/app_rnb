@@ -14,7 +14,6 @@ os.environ.setdefault("DATABASE_URL", "sqlite://")  # solo para cargar los model
 
 from app import db  # noqa: E402
 from app import models  # noqa: E402,F401
-from app.seed import MATERIAS_PRIMAS, PARCHES  # noqa: E402
 
 DESTINO = os.path.join(os.path.dirname(__file__), "..", "docs", "sql", "esquema_supabase.sql")
 DIALECTO = postgresql.dialect()
@@ -24,19 +23,17 @@ ENCABEZADO = """-- =============================================================
 -- Generado desde app/models.py con scripts/generar_sql.py. No editar a mano.
 --
 -- Cómo usarlo: Supabase > SQL Editor > New query > pegar todo > Run.
--- Se puede ejecutar varias veces: no borra ni duplica nada.
 --
--- Contenido:
---   1. Catálogos (bases de datos cerradas)
---   2. Usuarios
---   3. Documentos D1 a D6 y sus llantas
---   4. Seguridad: RLS activado en todas las tablas (la API pública de
---      Supabase no puede leer ni escribir; solo la app y el dueño del proyecto)
---   5. Datos iniciales: parches y materias primas
+-- ATENCIÓN: BORRA TODAS LAS TABLAS Y SUS DATOS, MENOS "usuarios".
+-- Los usuarios se conservan, pero quedan sin cliente asignado
+-- (hay que volver a asignárselo desde la app).
 --
--- El primer usuario administrador lo crea la app al arrancar, con las
--- variables ADMIN_EMAIL y ADMIN_PASSWORD de Railway (la contraseña se
--- guarda cifrada, por eso no va en este archivo).
+-- Tablas que crea:
+--   clientes (con sus sedes)
+--   catalogo_llantas, catalogo_reencauche, catalogo_fvu, catalogo_materiales
+--   d1_orden_reencauche ... d6_remision
+-- RLS activado en todas: la API pública de Supabase no tiene acceso,
+-- solo la app y el dueño del proyecto.
 -- =====================================================================
 """
 
@@ -45,32 +42,40 @@ def sql(elemento):
     return str(elemento.compile(dialect=DIALECTO)).strip() + ";"
 
 
-def literal(v):
-    return "'" + str(v).replace("'", "''") + "'"
-
-
 def main():
     partes = [ENCABEZADO, "BEGIN;\n"]
+    partes.append("-- 1. Borrar todas las tablas, menos usuarios")
+    partes.append("""DO $$
+DECLARE t text;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables
+           WHERE schemaname = 'public' AND tablename <> 'usuarios' LOOP
+    EXECUTE format('DROP TABLE IF EXISTS public.%I CASCADE', t);
+  END LOOP;
+END $$;""")
+    partes.append("""DO $$
+BEGIN
+  IF to_regclass('public.usuarios') IS NOT NULL THEN
+    UPDATE usuarios SET cliente_id = NULL;
+  END IF;
+END $$;
+""")
+    partes.append("-- 2. Crear las tablas")
     for tabla in db.metadata.sorted_tables:
-        doc = (tabla.description or tabla.name)
-        partes.append(f"-- Tabla: {doc}")
+        partes.append(f"-- Tabla: {tabla.name}")
         partes.append(sql(CreateTable(tabla, if_not_exists=True)))
         for indice in tabla.indexes:
             partes.append(sql(CreateIndex(indice, if_not_exists=True)))
         partes.append("")
 
-    partes.append("-- Seguridad: RLS sin políticas = la API REST de Supabase no tiene acceso")
+    partes.append("-- 3. Volver a enlazar usuarios con clientes")
+    partes.append("ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_cliente_id_fkey;")
+    partes.append("ALTER TABLE usuarios ADD CONSTRAINT usuarios_cliente_id_fkey "
+                  "FOREIGN KEY (cliente_id) REFERENCES clientes (id) ON DELETE SET NULL;\n")
+
+    partes.append("-- 4. Seguridad: RLS sin políticas = la API REST de Supabase no tiene acceso")
     for tabla in db.metadata.sorted_tables:
         partes.append(f'ALTER TABLE "{tabla.name}" ENABLE ROW LEVEL SECURITY;')
-    partes.append("")
-
-    partes.append("-- Datos iniciales")
-    for ref in PARCHES:
-        partes.append(f"INSERT INTO parches (referencia, activo) VALUES ({literal(ref)}, true) "
-                      "ON CONFLICT (referencia) DO NOTHING;")
-    for nombre in MATERIAS_PRIMAS:
-        partes.append(f"INSERT INTO materias_primas (nombre, unidad, activo) VALUES "
-                      f"({literal(nombre)}, 'kg', true) ON CONFLICT (nombre) DO NOTHING;")
     partes.append("\nCOMMIT;\n")
 
     with open(DESTINO, "w", encoding="utf-8") as f:
