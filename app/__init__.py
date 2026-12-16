@@ -155,7 +155,16 @@ def create_app():
             return {"estado": "error", "problemas": problemas}, 503
         return {"estado": "ok", "base_de_datos": db.engine.url.get_backend_name(),
                 "propietario": app.config.get("PROPIETARIO"),
-                "esquema": app.config.get("ESQUEMA") or "coincide con la app"}
+                "esquema": _esquema_actual() or "coincide con la app"}
+
+    def _esquema_actual():
+        """Revisa la base en cada consulta (no la copia del arranque)."""
+        from .seed import revisar_esquema
+        try:
+            return revisar_esquema()
+        except Exception as e:  # noqa: BLE001
+            db.session.rollback()
+            return [f"No se pudo revisar: {type(e).__name__}"]
 
     @app.before_request
     def bloquear_si_hay_problemas():
