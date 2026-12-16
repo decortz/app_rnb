@@ -10,6 +10,7 @@
       {% for k, v in ROLES.items() %}<option value="{{ k }}" {% if u.rol == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
     </select>
   </label>
+{% if not clientes %}<div class="aviso error">No hay clientes creados (se necesitan para usuarios con rol Cliente). {% if puede('catalogos') %}<a href="{{ url_for('catalogos.form', clave='clientes') }}">Crear el primer cliente</a> y luego sus <a href="{{ url_for('catalogos.form', clave='sedes') }}">sedes</a>.{% else %}Pida al administrador que los cree.{% endif %}</div>{% endif %}
   <label id="campo-cliente">Cliente (solo para rol Cliente)
     <select name="cliente_id">
       <option value="">—</option>

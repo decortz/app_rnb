@@ -17,5 +17,6 @@
   </tr>
   {% else %}<tr><td colspan="9">Sin registros.</td></tr>{% endfor %}
 </table>
+{% if clave == 'clientes' %}<p>Cada cliente necesita al menos una sede / patio: <a href="{{ url_for('catalogos.lista', clave='sedes') }}">Sedes de clientes</a>.</p>{% endif %}
 <p><a href="{{ url_for('catalogos.indice') }}">← Catálogos</a></p>
 {% endblock %}

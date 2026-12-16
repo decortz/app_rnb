@@ -4,6 +4,7 @@
   <h1>Nueva orden de reencauche</h1>
   <p class="sub">Consecutivo, fecha y quien la crea se asignan automáticamente.</p>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if current_user.rol != 'cliente' %}{% if not clientes %}<div class="aviso error">No hay clientes creados. {% if puede('catalogos') %}<a href="{{ url_for('catalogos.form', clave='clientes') }}">Crear el primer cliente</a> y luego sus <a href="{{ url_for('catalogos.form', clave='sedes') }}">sedes</a>.{% else %}Pida al administrador que los cree.{% endif %}</div>{% endif %}{% endif %}
   {% if current_user.rol == 'cliente' %}
     <label>Cliente<input value="{{ current_user.cliente }}" disabled></label>
     <input type="hidden" id="cliente_id" value="{{ current_user.cliente_id }}">

@@ -3,6 +3,7 @@
 <h1>Hola, {{ current_user.nombre }}</h1>
 <p class="sub">{{ current_user.rol_nombre }}{% if current_user.cliente %} · {{ current_user.cliente.razon_social }}{% endif %}</p>
 <div class="tarjetas">
+  {% if puede('catalogos') %}<a class="tarjeta" href="{{ url_for('catalogos.lista', clave='clientes') }}"><b>Clientes y sedes</b><span>Crear clientes antes de las órdenes</span></a>{% endif %}
   {% if puede('d1_crear') %}<a class="tarjeta" href="{{ url_for('ordenes.d1_nueva') }}"><b>Nueva orden de reencauche</b><span>D1 · Comercial</span></a>{% endif %}
   {% if puede('d2_crear') %}<a class="tarjeta" href="{{ url_for('ordenes.d2_nueva') }}"><b>Nueva orden de producción</b><span>D2 · Recolección en patio</span></a>{% endif %}
   {% if puede('d1_ver') %}<a class="tarjeta" href="{{ url_for('ordenes.d1_lista') }}"><b>Órdenes de reencauche</b><span>Consultar y descargar</span></a>{% endif %}
