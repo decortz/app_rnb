@@ -225,3 +225,21 @@ def test_railway_url_con_problemas(monkeypatch, url, texto):
     datos = r.get_json()
     assert r.status_code == 503 and texto in datos["problemas"][0], datos
     assert "clave123" not in str(datos)  # nunca muestra la contraseña
+
+
+def test_propietario_con_espacios_y_reset(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/p.db")
+    monkeypatch.setenv("ADMIN_EMAIL", " Yo@Empresa.com ")
+    monkeypatch.setenv("ADMIN_PASSWORD", "primera123 ")
+    from app import create_app
+    app = create_app()
+    app.config["WTF_CSRF_ENABLED"] = False
+    assert app.test_client().get("/salud").get_json()["propietario"] == "cuenta creada"
+    entrar(app.test_client(), "yo@empresa.com", "primera123")
+    # Restablecer la contraseña desde las variables
+    monkeypatch.setenv("ADMIN_PASSWORD", "segunda456")
+    monkeypatch.setenv("ADMIN_RESET_PASSWORD", "1")
+    app = create_app()
+    app.config["WTF_CSRF_ENABLED"] = False
+    assert "restablecida" in app.test_client().get("/salud").get_json()["propietario"]
+    entrar(app.test_client(), "yo@empresa.com", "segunda456")

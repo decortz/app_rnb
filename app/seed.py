@@ -47,12 +47,35 @@ def init_db():
         if not MateriaPrima.query.filter_by(nombre=nombre).first():
             db.session.add(MateriaPrima(nombre=nombre, unidad="kg"))
 
-    # Primer administrador desde variables de entorno
-    email = os.environ.get("ADMIN_EMAIL")
-    pwd = os.environ.get("ADMIN_PASSWORD")
-    if email and pwd and not Usuario.query.filter_by(email=email.lower()).first():
-        u = Usuario(nombre="Propietario", email=email.lower(), rol="admin")
+    db.session.commit()
+    return preparar_propietario()
+
+
+def preparar_propietario():
+    """Crea la cuenta del propietario con ADMIN_EMAIL / ADMIN_PASSWORD si no existe.
+    Con ADMIN_RESET_PASSWORD=1 le vuelve a poner la contraseña de ADMIN_PASSWORD (para
+    recuperar el acceso; quitar la variable después). Devuelve el estado para /salud."""
+    email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    pwd = os.environ.get("ADMIN_PASSWORD", "").strip()
+    if not email or not pwd:
+        return "faltan las variables ADMIN_EMAIL y/o ADMIN_PASSWORD"
+    u = Usuario.query.filter(db.func.lower(db.func.trim(Usuario.email)) == email).first()
+    if u is None:
+        u = Usuario(nombre="Propietario", email=email, rol="admin")
         u.set_password(pwd)
         db.session.add(u)
-
+        db.session.commit()
+        return "cuenta creada"
+    estado = "cuenta existente"
+    if u.email != email:  # corrige cuentas guardadas con espacios o mayúsculas
+        u.email = email
+        estado += " (correo corregido)"
+    if not u.activo or u.rol != "admin":
+        u.activo, u.rol = True, "admin"
+        estado += " (reactivada como administrador)"
+    if os.environ.get("ADMIN_RESET_PASSWORD", "").strip() in ("1", "si", "sí", "true"):
+        u.set_password(pwd)
+        estado += " (contraseña restablecida: quite ADMIN_RESET_PASSWORD)"
     db.session.commit()
+    return estado
+

@@ -130,7 +130,7 @@ def create_app():
         with app.app_context():
             motor = db.engine.url
             try:
-                init_db()
+                app.config["PROPIETARIO"] = init_db()
                 app.logger.warning("Base de datos: %s en %s", motor.get_backend_name(),
                                    motor.host or motor.database)
             except Exception as e:  # noqa: BLE001
@@ -147,7 +147,8 @@ def create_app():
     def salud():
         if problemas:
             return {"estado": "error", "problemas": problemas}, 503
-        return {"estado": "ok", "base_de_datos": db.engine.url.get_backend_name()}
+        return {"estado": "ok", "base_de_datos": db.engine.url.get_backend_name(),
+                "propietario": app.config.get("PROPIETARIO")}
 
     @app.before_request
     def bloquear_si_hay_problemas():
