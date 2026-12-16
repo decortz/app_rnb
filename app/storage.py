@@ -2,11 +2,19 @@
 import base64
 import os
 import uuid
+from urllib.parse import urlsplit
 
 import requests
 from flask import current_app, url_for
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
+def _url_base(valor: str) -> str:
+    """Solo https://xxxx.supabase.co, aunque se haya pegado con /rest/v1 u otra ruta."""
+    valor = valor.strip()
+    p = urlsplit(valor)
+    return f"{p.scheme}://{p.netloc}" if p.scheme and p.netloc else valor.rstrip("/")
+
+
+SUPABASE_URL = _url_base(os.environ.get("SUPABASE_URL", ""))
 SUPABASE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 BUCKET = os.environ.get("SUPABASE_BUCKET", "documentos")
 
