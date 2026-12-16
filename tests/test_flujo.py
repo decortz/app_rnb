@@ -197,12 +197,31 @@ def test_propietario_protegido(app):
     assert c.get("/salud").get_json()["base_de_datos"] == "sqlite"
 
 
-def test_railway_sin_base_de_datos(monkeypatch):
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+def _app_railway(monkeypatch, url):
     monkeypatch.setenv("RAILWAY_ENVIRONMENT_NAME", "production")
     monkeypatch.setenv("SECRET_KEY", "x")
-    import importlib
-    import app as paquete
-    importlib.reload(paquete)
-    with pytest.raises(RuntimeError, match="DATABASE_URL"):
-        paquete.create_app()
+    if url is None:
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("DATABASE_URL", url)
+    from app import create_app
+    return create_app().test_client()
+
+
+def test_railway_sin_base_de_datos(monkeypatch):
+    c = _app_railway(monkeypatch, None)
+    r = c.get("/salud")
+    assert r.status_code == 503 and "Falta la variable DATABASE_URL" in r.get_json()["problemas"][0]
+    assert c.get("/login").status_code == 503
+
+
+@pytest.mark.parametrize("url, texto", [
+    ("postgresql://postgres:[clave]@db.abc.supabase.co:5432/postgres", "corchetes"),
+    ("postgresql://postgres:cl@ve#1@db.abc.supabase.co:5432/postgres", "mal formada"),
+    ("postgresql://postgres:clave123@127.0.0.1:1/postgres", "No se pudo conectar"),
+])
+def test_railway_url_con_problemas(monkeypatch, url, texto):
+    r = _app_railway(monkeypatch, url).get("/salud")
+    datos = r.get_json()
+    assert r.status_code == 503 and texto in datos["problemas"][0], datos
+    assert "clave123" not in str(datos)  # nunca muestra la contraseña

@@ -1,10 +1,11 @@
 import os
 
 from dotenv import load_dotenv
-from flask import Flask
+from flask import Flask, render_template, request
 from flask_login import LoginManager
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
+from sqlalchemy.engine import make_url
 
 load_dotenv()
 
@@ -13,33 +14,93 @@ login_manager = LoginManager()
 csrf = CSRFProtect()
 
 
-EN_RAILWAY = any(k.startswith("RAILWAY_") for k in os.environ)
+def en_railway():
+    return any(k.startswith("RAILWAY_") for k in os.environ)
+
+# Pistas para los errores de conexión más comunes con Supabase
+PISTAS = [
+    (("network is unreachable", "cannot assign requested address", "no route to host"),
+     "Railway no alcanza la conexión directa de Supabase (solo funciona por IPv6). Use en "
+     "DATABASE_URL la cadena del 'Session pooler' (Supabase > Connect > Session pooler)."),
+    (("password authentication failed",),
+     "La contraseña de la base de datos no es correcta. Revise DATABASE_URL o cambie la "
+     "contraseña en Supabase > Project Settings > Database."),
+    (("tenant or user not found",),
+     "En el Session pooler el usuario debe ser 'postgres.SU_PROYECTO', tal como lo muestra "
+     "Supabase > Connect."),
+    (("could not translate host name", "name or service not known", "nodename nor servname"),
+     "El servidor (host) de DATABASE_URL está mal escrito o tiene caracteres de más."),
+    (("timeout", "timed out"),
+     "La base de datos no respondió a tiempo. Revise host y puerto en DATABASE_URL."),
+    (("invalid literal for int", "port"),
+     "DATABASE_URL está mal formada: probablemente la contraseña tiene símbolos o quedaron "
+     "los corchetes [ ]."),
+]
 
 
-def _database_url():
+def _pista(mensaje):
+    m = mensaje.lower()
+    for claves, pista in PISTAS:
+        if any(c in m for c in claves):
+            return pista
+    return "Revise DATABASE_URL en las variables de Railway."
+
+
+def _ocultar(texto, url):
+    """Quita la contraseña de cualquier mensaje antes de mostrarlo o registrarlo."""
+    try:
+        clave = url.password
+    except Exception:  # noqa: BLE001
+        clave = None
+    return texto.replace(clave, "****") if clave else texto
+
+
+def _database_url(problemas):
     url = os.environ.get("DATABASE_URL", "").strip()
     if not url:
-        if EN_RAILWAY:
-            # Sin esto la app arrancaría guardando todo en un archivo temporal de Railway
-            raise RuntimeError(
-                "Falta la variable DATABASE_URL en Railway: copie la cadena de conexión de "
-                "Supabase (Connect > Session pooler) en Variables del servicio.")
+        if en_railway():
+            problemas.append("Falta la variable DATABASE_URL en Railway.")
+            return None
         return "sqlite:///local.db"
-    # Supabase / Railway a veces entregan "postgres://", SQLAlchemy exige "postgresql://"
+    # Supabase / Railway a veces entregan "postgres://"; se usa el controlador psycopg 3
     for prefijo in ("postgres://", "postgresql://"):
-        if url.startswith(prefijo):  # controlador psycopg 3
+        if url.startswith(prefijo):
             url = "postgresql+psycopg://" + url[len(prefijo):]
+    try:
+        u = make_url(url)
+        _ = u.port  # falla si la contraseña rompió la estructura de la URI
+    except Exception as e:  # noqa: BLE001
+        problemas.append(f"DATABASE_URL está mal formada ({type(e).__name__}). " + _pista("port"))
+        return None
+    acceso = url.split("://", 1)[1].split("/")[0] if "/" in url.split("://", 1)[1] else ""
+    credenciales = url.split("://", 1)[1].rsplit("@", 1)[0] if "@" in url else ""
+    clave = credenciales.split(":", 1)[1] if ":" in credenciales else ""
+    if any(ch in clave for ch in "@#/?") or acceso.count("@") > 1:
+        problemas.append("DATABASE_URL está mal formada: la contraseña tiene símbolos (@ # / ?). "
+                         "Cámbiela en Supabase por una solo con letras y números.")
+        return None
+    if "[" in url or "]" in url:
+        problemas.append("DATABASE_URL todavía tiene corchetes [ ]: quítelos junto con "
+                         "'YOUR-PASSWORD' y deje solo la contraseña.")
+        return None
     return url
 
 
 def create_app():
     app = Flask(__name__)
+    # Problemas de configuración: la app arranca igual y los muestra en /salud, para no
+    # quedar "Crashed" sin explicación.
+    problemas = []
     secret = os.environ.get("SECRET_KEY")
-    if not secret and EN_RAILWAY:
-        raise RuntimeError("Falta la variable SECRET_KEY en Railway.")
-    app.config["SECRET_KEY"] = secret or "dev-solo-local"
-    app.config["SQLALCHEMY_DATABASE_URI"] = _database_url()
-    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
+    if not secret and en_railway():
+        problemas.append("Falta la variable SECRET_KEY en Railway.")
+    app.config["SECRET_KEY"] = secret or os.urandom(32).hex()
+    url = _database_url(problemas)
+    app.config["SQLALCHEMY_DATABASE_URI"] = url or "sqlite://"
+    opciones = {"pool_pre_ping": True}
+    if url and url.startswith("postgresql"):
+        opciones["connect_args"] = {"connect_timeout": 10}
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = opciones
     app.config["MAX_CONTENT_LENGTH"] = 15 * 1024 * 1024  # fotos de hasta 15 MB
 
     db.init_app(app)
@@ -65,13 +126,31 @@ def create_app():
 
     app.jinja_env.globals.update(puede=puede, ROLES=ROLES, TIPOS_SERVICIO=TIPOS_SERVICIO)
 
-    with app.app_context():
-        init_db()
-        motor = db.engine.url
-        app.logger.warning("Base de datos: %s en %s", motor.get_backend_name(), motor.host or motor.database)
+    if url and not problemas:
+        with app.app_context():
+            motor = db.engine.url
+            try:
+                init_db()
+                app.logger.warning("Base de datos: %s en %s", motor.get_backend_name(),
+                                   motor.host or motor.database)
+            except Exception as e:  # noqa: BLE001
+                db.session.rollback()
+                texto = _ocultar(f"{type(e).__name__}: {e}", motor).splitlines()[0][:300]
+                problemas.append(f"No se pudo conectar a la base de datos: {texto}. {_pista(texto)}")
+    for p in problemas:
+        app.logger.error("CONFIGURACIÓN: %s", p)
+    app.config["PROBLEMAS"] = problemas
 
     @app.route("/salud")
     def salud():
+        if problemas:
+            return {"estado": "error", "problemas": problemas}, 503
         return {"estado": "ok", "base_de_datos": db.engine.url.get_backend_name()}
+
+    @app.before_request
+    def bloquear_si_hay_problemas():
+        if problemas and request.endpoint not in ("salud", "static"):
+            return render_template("error.html", mensaje="La app no está configurada: " +
+                                   " ".join(problemas)), 503
 
     return app
