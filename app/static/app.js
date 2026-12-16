@@ -184,3 +184,59 @@ function filasPorCantidad(cantidadId, tablaId, plantillaId) {
   cant.addEventListener('input', ajustar);
   ajustar();
 }
+
+// Reduce las fotos del celular (varios MB) a ~1600 px en JPEG antes de enviarlas.
+// Si el navegador no puede leer la imagen (por ejemplo HEIC fuera de Safari), se envía la original.
+function reducirFoto(input, maxLado = 1600, calidad = 0.75) {
+  input.addEventListener('change', async () => {
+    const archivo = input.files && input.files[0];
+    if (!archivo || !archivo.type.startsWith('image/') || archivo.size < 500 * 1024) return;
+    const aviso = input.parentElement.querySelector('.foto-estado') || document.createElement('small');
+    aviso.className = 'foto-estado';
+    input.after(aviso);
+    aviso.textContent = 'Preparando la foto…';
+    try {
+      const img = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
+      const escala = Math.min(1, maxLado / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * escala);
+      canvas.height = Math.round(img.height * escala);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', calidad));
+      if (!blob || blob.size >= archivo.size) { aviso.textContent = ''; return; }
+      const nombre = archivo.name.replace(/\.[^.]+$/, '') + '.jpg';
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], nombre, { type: 'image/jpeg' }));
+      input.files = dt.files;
+      aviso.textContent = `Foto lista (${Math.round(blob.size / 1024)} KB).`;
+    } catch (e) {
+      aviso.textContent = '';
+    }
+  });
+}
+
+// Evita enviar dos veces el mismo formulario mientras sube la foto
+function bloquearDobleEnvio(form) {
+  form.addEventListener('submit', () => {
+    form.querySelectorAll('button[type=submit], button:not([type])').forEach(b => {
+      b.disabled = true;
+      b.dataset.texto = b.textContent;
+      b.textContent = 'Guardando…';
+    });
+  });
+}
+
+// Si el usuario vuelve atrás con el navegador, los botones quedan habilitados de nuevo
+window.addEventListener('pageshow', () => {
+  document.querySelectorAll('button[data-texto]').forEach(b => {
+    b.disabled = false;
+    b.textContent = b.dataset.texto;
+  });
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('input[type=file][name=foto]').forEach(i => {
+    reducirFoto(i);
+    if (i.form) bloquearDobleEnvio(i.form);
+  });
+});

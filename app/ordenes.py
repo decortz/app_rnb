@@ -477,6 +477,12 @@ def no_encontrado(_e):
     return render_template("error.html", mensaje="No se encontró la página o el documento."), 404
 
 
+@bp.app_errorhandler(413)
+def muy_grande(_e):
+    return render_template("error.html", mensaje="El archivo es demasiado grande (máximo 15 MB). "
+                           "Tome la foto de nuevo o envíe una imagen más liviana."), 413
+
+
 @bp.app_context_processor
 def ctx():
     return {"puede": puede}
