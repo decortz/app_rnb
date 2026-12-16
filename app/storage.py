@@ -13,15 +13,39 @@ BUCKET = os.environ.get("SUPABASE_BUCKET", "documentos")
 EXTENSIONES = {"png", "jpg", "jpeg", "webp", "heic", "pdf"}
 
 
+def revisar_storage() -> str:
+    """Estado de la configuración de firmas y fotos, para /salud (sin mostrar la clave)."""
+    if not SUPABASE_URL and not SUPABASE_KEY:
+        return "sin configurar: firmas y fotos se guardan en el servidor y se pierden al redesplegar"
+    problemas = []
+    if not SUPABASE_URL.startswith("https://") or ".supabase.co" not in SUPABASE_URL:
+        problemas.append("SUPABASE_URL debe ser la dirección del proyecto, "
+                         "por ejemplo https://abcd1234.supabase.co")
+    if not SUPABASE_KEY:
+        problemas.append("falta SUPABASE_SERVICE_KEY")
+    elif SUPABASE_KEY.startswith("sb_publishable_"):
+        problemas.append("SUPABASE_SERVICE_KEY tiene la clave publishable; debe ser la "
+                         "secret key (sb_secret_...) o la service_role")
+    return "; ".join(problemas) or f"Supabase Storage, bucket '{BUCKET}'"
+
+
+def _encabezados(content_type: str) -> dict:
+    h = {"apikey": SUPABASE_KEY, "Content-Type": content_type}
+    if not SUPABASE_KEY.startswith("sb_"):  # clave antigua (JWT service_role)
+        h["Authorization"] = f"Bearer {SUPABASE_KEY}"
+    return h
+
+
 def _guardar(datos: bytes, carpeta: str, ext: str, content_type: str) -> str:
     nombre = f"{carpeta}/{uuid.uuid4().hex}.{ext}"
-    if SUPABASE_URL and SUPABASE_KEY:
-        r = requests.post(
-            f"{SUPABASE_URL}/storage/v1/object/{BUCKET}/{nombre}",
-            headers={"Authorization": f"Bearer {SUPABASE_KEY}", "Content-Type": content_type},
-            data=datos, timeout=30,
-        )
-        r.raise_for_status()
+    if SUPABASE_URL or SUPABASE_KEY:
+        estado = revisar_storage()
+        if not estado.startswith("Supabase Storage"):
+            raise RuntimeError(f"configuración de Railway: {estado}")
+        r = requests.post(f"{SUPABASE_URL}/storage/v1/object/{BUCKET}/{nombre}",
+                          headers=_encabezados(content_type), data=datos, timeout=30)
+        if not r.ok:
+            raise RuntimeError(f"Supabase Storage respondió {r.status_code}: {r.text[:200]}")
         # Bucket público de solo lectura; si se prefiere privado se cambia por URLs firmadas
         return f"{SUPABASE_URL}/storage/v1/object/public/{BUCKET}/{nombre}"
     ruta = os.path.join(current_app.static_folder, "uploads", nombre)

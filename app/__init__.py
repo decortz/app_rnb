@@ -149,13 +149,16 @@ def create_app():
         app.logger.error("CONFIGURACIÓN: %s", p)
     app.config["PROBLEMAS"] = problemas
 
+    from .storage import revisar_storage
+
     @app.route("/salud")
     def salud():
         if problemas:
             return {"estado": "error", "problemas": problemas}, 503
         return {"estado": "ok", "base_de_datos": db.engine.url.get_backend_name(),
                 "propietario": app.config.get("PROPIETARIO"),
-                "esquema": _esquema_actual() or "coincide con la app"}
+                "esquema": _esquema_actual() or "coincide con la app",
+                "firmas_y_fotos": revisar_storage()}
 
     def _esquema_actual():
         """Revisa la base en cada consulta (no la copia del arranque)."""
