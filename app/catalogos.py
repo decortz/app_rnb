@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import login_required
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from . import db
 from .exportar import exportar
@@ -135,9 +135,17 @@ def form(clave, rid=None):
                 db.session.commit()
                 flash("Registro guardado.", "ok")
                 return redirect(url_for("catalogos.lista", clave=clave))
-            except IntegrityError:
+            except IntegrityError as e:
                 db.session.rollback()
-                flash("Ya existe un registro con ese código o nombre.", "error")
+                detalle = str(getattr(e, "orig", e)).splitlines()[0][:250]
+                if "unique" in detalle.lower() or "duplicate" in detalle.lower():
+                    flash("Ya existe un registro con ese código o nombre.", "error")
+                else:
+                    flash(f"La base de datos rechazó el registro: {detalle}", "error")
+            except SQLAlchemyError as e:
+                db.session.rollback()
+                detalle = str(getattr(e, "orig", e)).splitlines()[0][:250]
+                flash(f"Error de la base de datos: {detalle}", "error")
     clientes = Cliente.query.order_by(Cliente.razon_social).all() if "cliente_id" in campos else []
     return render_template("catalogos/form.html", clave=clave, titulo=titulo, campos=campos,
                            obj=obj, clientes=clientes, opciones=OPCIONES)

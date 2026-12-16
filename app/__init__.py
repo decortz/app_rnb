@@ -131,6 +131,10 @@ def create_app():
             motor = db.engine.url
             try:
                 app.config["PROPIETARIO"] = init_db()
+                from .seed import revisar_esquema
+                app.config["ESQUEMA"] = revisar_esquema()
+                for d in app.config["ESQUEMA"]:
+                    app.logger.error("ESQUEMA: %s", d)
                 app.logger.warning("Base de datos: %s en %s", motor.get_backend_name(),
                                    motor.host or motor.database)
             except Exception as e:  # noqa: BLE001
@@ -148,7 +152,8 @@ def create_app():
         if problemas:
             return {"estado": "error", "problemas": problemas}, 503
         return {"estado": "ok", "base_de_datos": db.engine.url.get_backend_name(),
-                "propietario": app.config.get("PROPIETARIO")}
+                "propietario": app.config.get("PROPIETARIO"),
+                "esquema": app.config.get("ESQUEMA") or "coincide con la app"}
 
     @app.before_request
     def bloquear_si_hay_problemas():

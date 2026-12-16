@@ -79,3 +79,30 @@ def preparar_propietario():
     db.session.commit()
     return estado
 
+
+
+def revisar_esquema():
+    """Compara las tablas de la base con los modelos. Devuelve diferencias que impiden guardar:
+    columnas que la app espera y no existen, y columnas obligatorias que la app no conoce."""
+    insp = inspect(db.engine)
+    diferencias = []
+    for tabla in db.metadata.sorted_tables:
+        if not insp.has_table(tabla.name):
+            diferencias.append(f"{tabla.name}: la tabla no existe")
+            continue
+        columnas = {c["name"]: c for c in insp.get_columns(tabla.name)}
+        faltan = [c.name for c in tabla.columns if c.name not in columnas]
+        if faltan:
+            diferencias.append(f"{tabla.name}: faltan columnas {', '.join(faltan)}")
+        conocidas = {c.name for c in tabla.columns}
+        extra = [n for n, c in columnas.items()
+                 if n not in conocidas and not c.get("nullable", True) and c.get("default") is None
+                 and not c.get("autoincrement") and not c.get("identity")]
+        if extra:
+            diferencias.append(f"{tabla.name}: columnas obligatorias que la app no llena: "
+                               f"{', '.join(extra)}")
+        id_col = columnas.get("id")
+        if id_col and db.engine.dialect.name == "postgresql" and id_col.get("default") is None and not id_col.get("identity") \
+                and not id_col.get("autoincrement"):
+            diferencias.append(f"{tabla.name}: la columna id no se numera sola")
+    return diferencias
