@@ -88,7 +88,10 @@ class Usuario(UserMixin, db.Model):
         self.password_hash = generate_password_hash(pwd)
 
     def check_password(self, pwd):
-        return check_password_hash(self.password_hash, pwd)
+        try:
+            return check_password_hash(self.password_hash or "", pwd)
+        except ValueError:  # contraseña guardada sin cifrar (p. ej. insertada a mano en Supabase)
+            return False
 
     @property
     def is_active(self):
