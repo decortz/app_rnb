@@ -4,7 +4,8 @@ function agregarFila(plantillaId, tablaId) {
   const tabla = document.getElementById(tablaId);
   const fila = t.content.firstElementChild.cloneNode(true);
   tabla.querySelector('tbody').appendChild(fila);
-  const primero = fila.querySelector('input, select');
+  if (window.mejorarListas) mejorarListas(fila);
+  const primero = fila.querySelector('input:not([tabindex="-1"]), select:not([tabindex="-1"])');
   if (primero) primero.focus();
   return fila;
 }
@@ -286,3 +287,207 @@ document.querySelectorAll('.estado').forEach(e => {
   else if (t.startsWith('en proceso')) e.classList.add('e-alerta');
   else e.classList.add('e-proceso');
 });
+
+// ---------------------------------------------------------------- Listas con buscador
+// Cada <select> de la app se muestra como una caja de texto: el usuario escribe (y ve lo que
+// escribe) y la lista se filtra poco a poco. El <select> original sigue en el formulario
+// (oculto) con el valor elegido, así el servidor y las listas dependientes funcionan igual.
+// Filtro: sin tildes ni mayúsculas, cada palabra por separado, y también ignorando puntos,
+// barras y otros símbolos ("29580" encuentra "295/80"). Para excluir un select: data-simple.
+(function () {
+  const MAX = 150;  // opciones visibles a la vez
+  const norm = t => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const soloAlnum = t => t.replace(/[^a-z0-9ñ]/g, '');
+  const panel = document.createElement('ul');
+  panel.className = 'combo-lista';
+  panel.setAttribute('role', 'listbox');
+  panel.hidden = true;
+  let activo = null;   // {sel, caja, items, i}
+
+  const etiqueta = o => o ? o.textContent.trim() : '';
+  const esVacia = o => !o || o.value === '';
+
+  function mostrarValor(sel) {
+    const caja = sel._caja;
+    if (!caja) return;
+    const o = sel.selectedOptions[0];
+    caja.value = esVacia(o) ? '' : etiqueta(o);
+    const vacia = [...sel.options].find(esVacia);
+    caja.placeholder = vacia && etiqueta(vacia) !== '—' ? etiqueta(vacia) : 'Escriba para buscar…';
+    caja.disabled = sel.disabled;
+    caja.required = false;
+  }
+
+  function coincide(texto, palabras) {
+    const n = norm(texto), a = soloAlnum(n);
+    return palabras.every(p => n.includes(p) || (soloAlnum(p) && a.includes(soloAlnum(p))));
+  }
+
+  function resaltar(texto, palabras) {
+    const li = document.createDocumentFragment();
+    const n = norm(texto);
+    const p = palabras.find(x => n.includes(x));
+    const k = p ? n.indexOf(p) : -1;
+    if (k < 0 || n.length !== texto.length) { li.append(texto); return li; }
+    const b = document.createElement('b');
+    b.textContent = texto.slice(k, k + p.length);
+    li.append(texto.slice(0, k), b, texto.slice(k + p.length));
+    return li;
+  }
+
+  function ubicar() {
+    if (!activo) return;
+    const r = activo.caja.getBoundingClientRect();
+    const abajo = window.innerHeight - r.bottom, arriba = r.top;
+    const alto = Math.min(300, Math.max(abajo, arriba) - 12);
+    panel.style.left = r.left + 'px';
+    panel.style.width = Math.max(r.width, 220) + 'px';
+    panel.style.maxHeight = alto + 'px';
+    if (abajo < 200 && arriba > abajo) { panel.style.top = ''; panel.style.bottom = (window.innerHeight - r.top + 4) + 'px'; }
+    else { panel.style.bottom = ''; panel.style.top = (r.bottom + 4) + 'px'; }
+  }
+
+  function pintar(filtro) {
+    const { sel } = activo;
+    const palabras = norm(filtro).split(/\s+/).filter(Boolean);
+    const todas = [...sel.options].filter(o => !o.disabled && !esVacia(o));
+    const items = palabras.length ? todas.filter(o => coincide(etiqueta(o), palabras)) : todas;
+    panel.innerHTML = '';
+    items.slice(0, MAX).forEach((o, i) => {
+      const li = document.createElement('li');
+      li.setAttribute('role', 'option');
+      li.dataset.i = i;
+      if (o.selected) li.classList.add('elegida');
+      li.append(resaltar(etiqueta(o), palabras));
+      panel.appendChild(li);
+    });
+    const aviso = document.createElement('li');
+    aviso.className = 'combo-aviso';
+    if (!items.length) { aviso.textContent = todas.length ? 'Sin resultados para "' + filtro + '"' : 'No hay opciones'; panel.appendChild(aviso); }
+    else if (items.length > MAX) { aviso.textContent = (items.length - MAX) + ' más… siga escribiendo para filtrar'; panel.appendChild(aviso); }
+    activo.items = items.slice(0, MAX);
+    const actual = activo.items.findIndex(o => o.selected);
+    marcar(palabras.length ? 0 : Math.max(actual, 0), !palabras.length);
+  }
+
+  function marcar(i, centrar) {
+    if (!activo || !activo.items.length) { if (activo) activo.i = -1; return; }
+    activo.i = Math.max(0, Math.min(i, activo.items.length - 1));
+    panel.querySelectorAll('li[data-i]').forEach(li => li.classList.toggle('activa', +li.dataset.i === activo.i));
+    const li = panel.querySelector('li.activa');
+    if (li) li.scrollIntoView({ block: centrar ? 'center' : 'nearest' });
+  }
+
+  function abrir(sel) {
+    if (activo && activo.sel !== sel) cerrar(false);
+    activo = { sel, caja: sel._caja, items: [], i: -1 };
+    if (!panel.isConnected) document.body.appendChild(panel);
+    panel.hidden = false;
+    activo.caja.setAttribute('aria-expanded', 'true');
+    pintar('');
+    ubicar();
+  }
+
+  function elegir(o) {
+    const { sel } = activo;
+    const cambio = sel.value !== (o ? o.value : '');
+    if (o) o.selected = true; else sel.value = '';
+    cerrar(false);
+    if (cambio) sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  // Al salir sin elegir: si lo escrito corresponde a una sola opción, se toma; si se borró, queda vacío
+  function cerrar(confirmar) {
+    if (!activo) return;
+    const { sel, caja, items } = activo;
+    if (confirmar) {
+      const texto = norm(caja.value);
+      const exacta = [...sel.options].find(o => !esVacia(o) && norm(etiqueta(o)) === texto);
+      if (!texto && [...sel.options].some(esVacia)) { elegir(null); return; }
+      if (exacta) { elegir(exacta); return; }
+      if (texto && items.length === 1) { elegir(items[0]); return; }
+    }
+    panel.hidden = true;
+    caja.setAttribute('aria-expanded', 'false');
+    activo = null;
+    mostrarValor(sel);
+  }
+
+  function mejorar(sel) {
+    if (sel._caja || sel.multiple || sel.dataset.simple !== undefined || sel.closest('template')) return;
+    const envoltura = document.createElement('span');
+    envoltura.className = 'combo';
+    sel.parentNode.insertBefore(envoltura, sel);
+    envoltura.appendChild(sel);
+    const caja = document.createElement('input');
+    caja.type = 'text';
+    caja.className = 'combo-caja';
+    caja.autocomplete = 'off';
+    caja.spellcheck = false;
+    caja.setAttribute('role', 'combobox');
+    caja.setAttribute('aria-autocomplete', 'list');
+    caja.setAttribute('aria-expanded', 'false');
+    const lbl = sel.closest('label');
+    if (sel.id) { caja.id = sel.id + '-buscar'; }
+    if (!lbl) {  // en tablas, el nombre de la columna
+      const td = sel.closest('td'), tabla = sel.closest('table');
+      const th = td && tabla && tabla.querySelectorAll('tr th')[td.cellIndex];
+      caja.setAttribute('aria-label', th ? th.textContent.trim() : (sel.name || '').replace(/[_\[\]]+/g, ' ').trim());
+    }
+    sel.tabIndex = -1;
+    sel.setAttribute('aria-hidden', 'true');
+    sel.classList.add('combo-oculto');
+    envoltura.appendChild(caja);
+    sel._caja = caja;
+    caja._sel = sel;
+    mostrarValor(sel);
+    new MutationObserver(() => { if (!activo || activo.sel !== sel) mostrarValor(sel); else pintar(caja.value); })
+      .observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+
+    caja.addEventListener('focus', () => { abrir(sel); caja.select(); });
+    caja.addEventListener('click', () => { if (!activo) { abrir(sel); } });
+    caja.addEventListener('input', () => { if (!activo) abrir(sel); pintar(caja.value); ubicar(); });
+    caja.addEventListener('blur', () => setTimeout(() => {
+      if (activo && activo.sel === sel && document.activeElement !== caja) cerrar(true);
+    }, 120));
+    caja.addEventListener('keydown', e => {
+      if (!activo) { if (e.key === 'ArrowDown') { abrir(sel); e.preventDefault(); } return; }
+      if (e.key === 'ArrowDown') { marcar(activo.i + 1); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { marcar(activo.i - 1); e.preventDefault(); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (activo.items[activo.i]) elegir(activo.items[activo.i]); }
+      else if (e.key === 'Escape') { e.stopPropagation(); cerrar(false); }
+      else if (e.key === 'Tab') { cerrar(true); }
+    });
+    // Si el navegador avisa "complete este campo" sobre el select oculto, se pasa a la caja
+    sel.addEventListener('focus', () => caja.focus());
+    sel.addEventListener('invalid', () => envoltura.classList.add('combo-error'));
+    sel.addEventListener('change', () => { envoltura.classList.remove('combo-error'); if (!activo || activo.sel !== sel) mostrarValor(sel); });
+  }
+
+  // El código que cambia el valor del select (por ejemplo "copiar la primera llanta") también actualiza la caja
+  ['value', 'selectedIndex'].forEach(prop => {
+    const d = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, prop);
+    Object.defineProperty(HTMLSelectElement.prototype, prop, {
+      get: d.get, configurable: true,
+      set(v) { d.set.call(this, v); if (this._caja && !(activo && activo.sel === this)) mostrarValor(this); },
+    });
+  });
+
+  panel.addEventListener('mousedown', e => e.preventDefault());  // no quitar el foco de la caja
+  panel.addEventListener('click', e => {
+    const li = e.target.closest('li[data-i]');
+    if (li && activo) elegir(activo.items[+li.dataset.i]);
+  });
+  window.addEventListener('resize', ubicar);
+  document.addEventListener('scroll', e => { if (activo && !panel.contains(e.target)) ubicar(); }, true);
+  document.addEventListener('reset', e => setTimeout(() => e.target.querySelectorAll('select').forEach(mostrarValor)));
+
+  function mejorarTodo(raiz) {
+    if (raiz.tagName === 'SELECT') mejorar(raiz);
+    else if (raiz.querySelectorAll) raiz.querySelectorAll('select').forEach(mejorar);
+  }
+  window.mejorarListas = mejorarTodo;
+  mejorarTodo(document.body);
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1 && n !== panel) mejorarTodo(n); })))
+    .observe(document.body, { childList: true, subtree: true });
+})();
