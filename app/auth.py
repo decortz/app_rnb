@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from flask_login import current_user, login_required, login_user, logout_user
 
 from . import db
-from .models import ROLES, Cliente, Usuario
+from .models import ROLES, Cliente, Usuario, ahora
 from .permisos import requiere
 
 bp = Blueprint("auth", __name__)
@@ -28,6 +28,28 @@ def login():
     return render_template("auth/login.html")
 
 
+@bp.route("/recuperar", methods=["GET", "POST"])
+def recuperar():
+    """El usuario pide el cambio de contraseña; el administrador la asigna desde Usuarios.
+    El mensaje es el mismo exista o no el correo, para no revelar qué cuentas existen."""
+    if request.method == "POST":
+        u = Usuario.query.filter_by(email=request.form.get("email", "").strip().lower()).first()
+        if u and u.activo:
+            u.solicitud_clave = ahora()
+            db.session.commit()
+        return render_template("auth/recuperar.html", enviado=True)
+    return render_template("auth/recuperar.html", enviado=False)
+
+
+@bp.before_app_request
+def exigir_cambio_de_clave():
+    """Quien entra con una contraseña temporal debe cambiarla antes de seguir."""
+    if (current_user.is_authenticated and current_user.cambiar_clave
+            and request.endpoint not in ("auth.cambiar_clave", "auth.logout", "static", "salud")):
+        flash("Por seguridad, cambie la contraseña temporal antes de continuar.", "error")
+        return redirect(url_for("auth.cambiar_clave"))
+
+
 @bp.route("/logout")
 def logout():
     logout_user()
@@ -44,6 +66,8 @@ def cambiar_clave():
             flash("La nueva contraseña debe tener al menos 8 caracteres.", "error")
         else:
             current_user.set_password(request.form["nueva"])
+            current_user.cambiar_clave = False
+            current_user.solicitud_clave = None
             db.session.commit()
             flash("Contraseña actualizada.", "ok")
             return redirect(url_for("ordenes.inicio"))
@@ -54,8 +78,15 @@ def cambiar_clave():
 @login_required
 @requiere("usuarios")
 def usuarios():
+    todos = Usuario.query.order_by(Usuario.nombre).all()
+    solicitudes = sorted((u for u in todos if u.solicitud_clave), key=lambda u: u.solicitud_clave)
     return render_template("usuarios/lista.html", es_propietario=es_propietario,
-                           usuarios=Usuario.query.order_by(Usuario.nombre).all())
+                           usuarios=todos, solicitudes=solicitudes)
+
+
+def solicitudes_pendientes():
+    """Cantidad de solicitudes de contraseña, para el aviso del menú."""
+    return Usuario.query.filter(Usuario.solicitud_clave.isnot(None)).count()
 
 
 @bp.route("/usuarios/nuevo", methods=["GET", "POST"])
@@ -91,6 +122,9 @@ def usuario_form(uid=None):
             u.activo = "activo" in f
             if f.get("password"):
                 u.set_password(f["password"])
+                u.solicitud_clave = None
+                # Si el administrador la asigna a otra persona, es temporal: se cambia al entrar
+                u.cambiar_clave = u.id != current_user.id
             if not uid:
                 db.session.add(u)
             db.session.commit()

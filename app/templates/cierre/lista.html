@@ -1,23 +1,51 @@
 {% extends "base.html" %}
+{% from "_buscador.html" import buscador with context %}
+{% block titulo %}{{ conf.titulo }}{% endblock %}
 {% block contenido %}
-<div class="titulo"><h1>{{ conf.titulo }}</h1>
-  <div>
-    <a class="boton sec" href="?formato=csv">CSV</a>
-    <a class="boton sec" href="?formato=xlsx">Excel</a>
-    {% if puede(conf.permiso) %}<a class="boton" href="{{ url_for('cierre.nuevo', tipo=tipo) }}">+ Nuevo</a>{% endif %}
-  </div>
-</div>
+<div class="titulo"><h1>{{ conf.icono }} {{ conf.titulo }}</h1></div>
+
+{% if puede(conf.permiso) %}
+<section class="panel pendientes">
+  <h2>{{ conf.pendientes }} ({{ pendientes|length }})</h2>
+  <p class="sub">{{ conf.ayuda }}</p>
+  <div class="scroll"><table>
+    <tr><th>Orden</th><th>Fecha</th><th>Cliente</th><th>Sede</th><th>Llantas pendientes</th><th></th></tr>
+    {% for op, n in pendientes %}
+    <tr><td>{{ op.consecutivo }}</td><td>{{ op.cab.fecha.strftime('%Y-%m-%d') }}</td><td>{{ op.cab.cliente.nombre }}</td>
+      <td>{{ op.cab.sede }}</td><td>{{ n }}</td>
+      <td><a class="boton" href="{{ url_for('cierre.nuevo', tipo=tipo, op=op.numero_op) }}">Crear {{ conf.nombre }}</a></td></tr>
+    {% else %}<tr><td colspan="6" class="vacio">No hay órdenes pendientes.</td></tr>{% endfor %}
+  </table></div>
+</section>
+{% endif %}
+
+{% if tipo == 'd6' and puede('d6_entregar') %}
+<section class="panel pendientes">
+  <h2>Remisiones por entregar ({{ por_entregar|length }})</h2>
+  <p class="sub">Abra la remisión para registrar la firma del cliente al recibir.</p>
+  <div class="scroll"><table>
+    <tr><th>Remisión</th><th>Fecha</th><th>Orden</th><th>Cliente</th><th>Sede</th><th>Llantas</th><th></th></tr>
+    {% for d in por_entregar %}
+    <tr><td>{{ d.consecutivo }}</td><td>{{ d.fecha.strftime('%Y-%m-%d') }}</td><td>OP-{{ '%05d'|format(d.numero_op) }}</td>
+      <td>{{ d.cliente.nombre }}</td><td>{{ d.sede or '' }}</td><td>{{ d.llantas|length }}</td>
+      <td><a class="boton" href="{{ url_for('cierre.detalle', tipo='d6', did=d.id) }}">Registrar entrega</a></td></tr>
+    {% else %}<tr><td colspan="7" class="vacio">No hay remisiones por entregar.</td></tr>{% endfor %}
+  </table></div>
+</section>
+{% endif %}
+
+{% call buscador('Buscar ' + conf.titulo|lower, {'d4': 'N° de factura, FA-00012 u OP-00012', 'd5': 'DR-00012 u OP-00012', 'd6': 'RM-00012 u OP-00012'}[tipo], con_banda=True) %}
 <div class="scroll"><table>
-  <tr><th>N°</th>{% if tipo == 'd4' %}<th>Factura</th><th>Fecha factura</th>{% endif %}<th>Fecha</th><th>Orden</th><th>Cliente</th><th>Llantas</th>
+  <tr><th>N°</th>{% if tipo == 'd4' %}<th>Factura</th><th>Fecha factura</th>{% else %}<th>Fecha</th>{% endif %}<th>Orden</th><th>Cliente</th><th>Llantas</th>
       {% if tipo == 'd4' %}<th>Valor total</th>{% endif %}{% if tipo == 'd6' %}<th>Entrega</th>{% endif %}</tr>
-  {% for d in docs %}
+  {% for d in resultados %}
   <tr><td><a href="{{ url_for('cierre.detalle', tipo=tipo, did=d.id) }}">{{ d.consecutivo }}</a></td>
-      {% if tipo == 'd4' %}<td>{{ d.numero_factura }}</td><td>{{ d.fecha_factura }}</td>{% endif %}
-      <td>{{ (d.fecha_registro if tipo == 'd4' else d.fecha).strftime('%Y-%m-%d') }}</td>
-      <td><a href="{{ url_for('ordenes.d2_detalle', numero=d.numero_op) }}">OP-{{ '%05d'|format(d.numero_op) }}</a></td>
-      <td>{{ d.cliente.nombre }}</td><td>{{ d.llantas|length }}</td>
-      {% if tipo == 'd4' %}<td>{{ '{:,.0f}'.format(d.valor_total or 0) }}</td>{% endif %}
-      {% if tipo == 'd6' %}<td>{{ d.fecha_entrega.strftime('%Y-%m-%d') if d.fecha_entrega else 'Pendiente' }}</td>{% endif %}</tr>
-  {% else %}<tr><td colspan="9">Sin documentos.</td></tr>{% endfor %}
+    {% if tipo == 'd4' %}<td>{{ d.numero_factura }}</td><td>{{ d.fecha_factura }}</td>{% else %}<td>{{ d.fecha.strftime('%Y-%m-%d') }}</td>{% endif %}
+    <td><a href="{{ url_for('ordenes.d2_detalle', numero=d.numero_op) }}">OP-{{ '%05d'|format(d.numero_op) }}</a></td>
+    <td>{{ d.cliente.nombre }}</td><td>{{ d.llantas|length }}</td>
+    {% if tipo == 'd4' %}<td>{{ '{:,.0f}'.format(d.valor_total or 0) }}</td>{% endif %}
+    {% if tipo == 'd6' %}<td>{{ d.fecha_entrega.strftime('%Y-%m-%d') if d.fecha_entrega else 'Pendiente' }}</td>{% endif %}</tr>
+  {% else %}<tr><td colspan="8" class="vacio">No se encontraron documentos.</td></tr>{% endfor %}
 </table></div>
+{% endcall %}
 {% endblock %}

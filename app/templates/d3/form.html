@@ -16,7 +16,9 @@
   <dl class="datos">
     <dt>Orden de producción</dt><dd>{{ llanta.consecutivo }} · {{ llanta.cliente.nombre }}</dd>
     <dt>Serie</dt><dd>{{ llanta.serie }}</dd>
+    <dt>Servicio</dt><dd>{{ llanta.tipo_servicio }}</dd>
     <dt>Marca / medida / rin</dt><dd>{{ llanta.marca }} · {{ llanta.medida }} · {{ llanta.rin }}</dd>
+    <dt>Diseño original</dt><dd>{{ llanta.diseno_original or '—' }}</dd>
     <dt>Banda solicitada</dt><dd>{{ llanta.banda_solicitada }}</dd>
     <dt>Inicio de producción</dt><dd>{{ llanta.fecha_ingreso_produccion.strftime('%Y-%m-%d %H:%M') if llanta.fecha_ingreso_produccion else '—' }}</dd>
   </dl>
@@ -24,10 +26,6 @@
   <h2>Identificación de la llanta</h2>
   <div class="rejilla">
     <label>Código de producto terminado solicitado *<input name="codigo_producto" value="{{ v.codigo_producto }}" required autocapitalize="characters"></label>
-    <label>Diseño original de la llanta *
-      <select name="diseno_original" required><option value="">—</option>
-        {% for d in disenos %}<option {% if v.diseno_original == d %}selected{% endif %}>{{ d }}</option>{% endfor %}</select>
-      {% if not disenos %}<small>No hay diseños en el catálogo de llantas para {{ llanta.marca }}.</small>{% endif %}</label>
     <label>DOT *<input name="dot" value="{{ v.dot }}" required autocapitalize="characters"></label>
     <label>Serial interno (consecutivo de industria) *<input name="serial" value="{{ v.serial }}" required autocapitalize="characters"></label>
   </div>

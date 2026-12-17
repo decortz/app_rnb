@@ -29,7 +29,18 @@ ROLES = {
     "compras_inventarios": "Costos e inventarios",
 }
 
-TIPOS_SERVICIO = ["Reencauche", "PAT"]  # PAT = Pedido de Asistencia Técnica o garantía
+# Servicios de la D2: clave (para el formulario) -> nombre (lo que se guarda en la tabla)
+SERVICIOS = {
+    "reencauche": "Reencauche",
+    "maquila": "Maquila",
+    "pat": "PAT",  # Pedido de Asistencia Técnica o garantía
+    "reparacion": "Reparación",
+    "compra_carcasa": "Compra de carcasa",
+    "disposicion_final": "Disposición final",
+}
+TIPOS_SERVICIO = list(SERVICIOS.values())
+# Solo estos llevan banda solicitada y pasan por ficha de trabajo (D3)
+SERVICIOS_CON_BANDA = ["Reencauche", "Maquila"]
 
 PLANTAS = ["Zona Franca (Cota)", "Tubará (Barranquilla)", "Duitama (Duitama)", "Cali (Cali)",
            "Medellín (Medellín)"]
@@ -96,6 +107,9 @@ class Usuario(UserMixin, db.Model):
     rol = db.Column(db.String(40), nullable=False)
     cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id", ondelete="SET NULL"))
     activo = db.Column(db.Boolean, default=True, server_default=true(), nullable=False)
+    # Recuperar contraseña: el usuario la pide desde el ingreso y el administrador la asigna
+    solicitud_clave = db.Column(db.DateTime)  # cuándo la pidió (vacío = sin solicitud)
+    cambiar_clave = db.Column(db.Boolean, default=False)  # debe cambiarla al entrar
 
     cliente = db.relationship("Cliente")
 
@@ -236,8 +250,9 @@ class D2OrdenProduccion(db.Model):
     marca = db.Column(db.String(120))
     medida = db.Column(db.String(60))
     rin = db.Column(db.String(20))
+    diseno_original = db.Column(db.String(120))  # de catalogo_llantas, según marca y medida
     banda_id = db.Column(db.Integer, db.ForeignKey("catalogo_reencauche.id", ondelete="SET NULL"))
-    banda_solicitada = db.Column(db.String(200))
+    banda_solicitada = db.Column(db.String(200))  # solo Reencauche y Maquila
     # Rechazo obvio en el patio (la llanta no se recibe)
     codigo_rechazo = db.Column(db.String(30))
     observacion_llanta = db.Column(db.String(250))
@@ -283,10 +298,10 @@ class D3FichaTrabajo(db.Model):
     medida = db.Column(db.String(60))
     rin = db.Column(db.String(20))
     banda_solicitada = db.Column(db.String(200))
+    diseno_original = db.Column(db.String(120))  # viene de la D2
     fecha_inicio = db.Column(db.DateTime)  # cuando ingresó a producción
     # Llenados por industria
     codigo_producto = db.Column(db.String(60), nullable=False)
-    diseno_original = db.Column(db.String(120), nullable=False)
     dot = db.Column(db.String(30), nullable=False)
     serial = db.Column(db.String(60), nullable=False)  # consecutivo interno de industria
     banda_id = db.Column(db.Integer, db.ForeignKey("catalogo_reencauche.id", ondelete="SET NULL"))

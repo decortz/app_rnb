@@ -14,6 +14,9 @@ login_manager = LoginManager()
 csrf = CSRFProtect()
 
 
+LOGO_WEB = "https://renoboy.com/wp-content/uploads/2020/05/renoboy-logo.png.webp"
+
+
 def en_railway():
     return any(k.startswith("RAILWAY_") for k in os.environ)
 
@@ -123,10 +126,15 @@ def create_app():
     app.register_blueprint(fichas_bp)
     app.register_blueprint(cierre_bp)
 
-    from .permisos import puede
+    from .auth import solicitudes_pendientes
     from .models import ROLES, TIPOS_SERVICIO
+    from .permisos import puede
 
-    app.jinja_env.globals.update(puede=puede, ROLES=ROLES, TIPOS_SERVICIO=TIPOS_SERVICIO)
+    # Logo: el archivo app/static/logo.webp si está en el repositorio; si no, el del sitio web
+    logo_local = os.path.join(app.static_folder, "logo.webp")
+    logo_url = "/static/logo.webp" if os.path.exists(logo_local) else LOGO_WEB
+    app.jinja_env.globals.update(puede=puede, ROLES=ROLES, TIPOS_SERVICIO=TIPOS_SERVICIO,
+                                 LOGO_URL=logo_url, SOLICITUDES_CLAVE=solicitudes_pendientes)
 
     if url and not problemas:
         with app.app_context():

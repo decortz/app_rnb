@@ -11,6 +11,7 @@ from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
 from . import db
+from .buscador import LIMITE, Busqueda, opciones_buscador
 from .exportar import exportar, filas_tabla
 from .models import D2OrdenProduccion, D4Factura, D5DocumentoRechazo, D6Remision, ahora, hoy
 from .ordenes import cargar_op
@@ -20,15 +21,18 @@ from .storage import guardar_archivo, guardar_firma
 bp = Blueprint("cierre", __name__)
 
 DOCS = {
-    "d4": dict(modelo=D4Factura, titulo="D4 · Facturas", nombre="factura",
+    "d4": dict(modelo=D4Factura, titulo="Facturas", icono="📄", nombre="factura",
                permiso="d4_crear", tabla="d4_factura",
-               ayuda="Llantas finalizadas en la ficha de trabajo, pendientes de facturar."),
-    "d5": dict(modelo=D5DocumentoRechazo, titulo="D5 · Documentos de rechazo",
+               ayuda="Llantas finalizadas en la ficha de trabajo, pendientes de facturar.",
+               pendientes="Órdenes de producción con llantas listas para facturar"),
+    "d5": dict(modelo=D5DocumentoRechazo, titulo="Documentos de rechazo", icono="❌",
                nombre="documento de rechazo", permiso="d5_crear", tabla="d5_documento_rechazo",
-               ayuda="Llantas rechazadas en la ficha de trabajo, pendientes de documento."),
-    "d6": dict(modelo=D6Remision, titulo="D6 · Remisiones", nombre="remisión",
+               ayuda="Llantas rechazadas en la ficha de trabajo, pendientes de documento.",
+               pendientes="Órdenes de producción con llantas rechazadas sin documento"),
+    "d6": dict(modelo=D6Remision, titulo="Remisiones", icono="🚚", nombre="remisión",
                permiso="d6_crear", tabla="d6_remision",
-               ayuda="Llantas con factura o documento de rechazo, pendientes de entregar."),
+               ayuda="Llantas con factura o documento de rechazo, pendientes de entregar.",
+               pendientes="Órdenes de producción con llantas listas para entregar"),
 }
 
 
@@ -73,6 +77,34 @@ def _estados_pendientes(tipo):
             "d6": ["En proceso de facturación", "En proceso de entrega"]}[tipo]
 
 
+def ordenes_pendientes(tipo):
+    """[(orden de producción, n° de llantas listas para este documento)]."""
+    numeros = sorted({n for (n,) in db.session.query(D2OrdenProduccion.numero_op)
+                      .filter(D2OrdenProduccion.estado.in_(_estados_pendientes(tipo)))
+                      .distinct()})
+    ordenes = [(op, len(candidatas(tipo, op))) for op in (cargar_op(n) for n in numeros)]
+    return [(op, n) for op, n in ordenes if n]
+
+
+def _buscar(tipo, b):
+    modelo = DOCS[tipo]["modelo"]
+    q = b.cliente_de(modelo.query, modelo.cliente_id)
+    q = b.fechas(q, modelo.fecha_factura if tipo == "d4" else modelo.fecha)
+    if b.banda:
+        q = q.filter(modelo.numero_op.in_(b.ops_con_banda()))
+    if b.texto:
+        prefijo = {"d4": "FA", "d5": "DR", "d6": "RM"}[tipo]
+        condicion = db.false()
+        if b.texto.startswith("OP") and b.numero("OP"):
+            condicion = modelo.numero_op == b.numero("OP")
+        elif b.numero(prefijo):
+            condicion = modelo.id == b.numero(prefijo)
+        if tipo == "d4":
+            condicion = condicion | (modelo.numero_factura == b.texto)
+        q = q.filter(condicion)
+    return q.order_by(modelo.id.desc()).limit(LIMITE).all()
+
+
 @bp.route("/<tipo>/")
 @login_required
 @requiere("d456_ver")
@@ -80,11 +112,18 @@ def lista(tipo):
     if tipo not in DOCS:
         abort(404)
     conf = DOCS[tipo]
-    docs = conf["modelo"].query.order_by(conf["modelo"].id.desc()).all()
-    formato = request.args.get("formato")
-    if formato in ("csv", "xlsx"):
-        return exportar(filas_tabla(docs), conf["tabla"], formato)
-    return render_template("cierre/lista.html", tipo=tipo, conf=conf, docs=docs)
+    b = Busqueda()
+    resultados = _buscar(tipo, b) if b.activa else []
+    if b.activa and request.args.get("formato") in ("csv", "xlsx"):
+        return exportar(filas_tabla(resultados), conf["tabla"], request.args["formato"])
+    pendientes = ordenes_pendientes(tipo) if puede(conf["permiso"]) else []
+    por_entregar = []
+    if tipo == "d6" and puede("d6_entregar"):
+        por_entregar = D6Remision.query.filter(D6Remision.fecha_entrega.is_(None)) \
+            .order_by(D6Remision.id).all()
+    return render_template("cierre/lista.html", tipo=tipo, conf=conf, pendientes=pendientes,
+                           por_entregar=por_entregar, resultados=resultados,
+                           **opciones_buscador(con_banda=True))
 
 
 @bp.route("/<tipo>/nuevo", methods=["GET", "POST"])
@@ -96,14 +135,8 @@ def nuevo(tipo):
     if not puede(conf["permiso"]):
         abort(403)
     numero = request.args.get("op", type=int)
-    if not numero:
-        # Órdenes con llantas pendientes para este documento
-        numeros = sorted({n for (n,) in db.session.query(D2OrdenProduccion.numero_op)
-                          .filter(D2OrdenProduccion.estado.in_(_estados_pendientes(tipo)))
-                          .distinct()}, reverse=True)
-        ordenes = [(op, len(candidatas(tipo, op))) for op in (cargar_op(n) for n in numeros)]
-        return render_template("cierre/elegir.html", tipo=tipo, conf=conf,
-                               ordenes=[(op, n) for op, n in ordenes if n])
+    if not numero:  # la orden se elige desde la cola de pendientes
+        return redirect(url_for("cierre.lista", tipo=tipo))
     op = cargar_op(numero)
     llantas = candidatas(tipo, op)
     if request.method == "POST":

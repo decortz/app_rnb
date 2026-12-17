@@ -16,7 +16,7 @@
   <dt>Marca / medida / rin</dt><dd>{{ ficha.marca }} · {{ ficha.medida }} · {{ ficha.rin }}</dd>
   <dt>Banda solicitada</dt><dd>{{ ficha.banda_solicitada }}</dd>
   <dt>Código producto terminado</dt><dd>{{ ficha.codigo_producto }}</dd>
-  <dt>Diseño original</dt><dd>{{ ficha.diseno_original }}</dd>
+  <dt>Diseño original</dt><dd>{{ ficha.diseno_original or '—' }}</dd>
   <dt>DOT</dt><dd>{{ ficha.dot }}</dd>
   <dt>Serial interno</dt><dd>{{ ficha.serial }}</dd>
   <dt>Banda aplicada</dt><dd>{{ ficha.banda_codigo or '—' }}{% if ficha.banda_id and ficha.banda_id != ll.banda_id %} <b>(distinta a la solicitada)</b>{% endif %}</dd>

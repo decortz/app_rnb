@@ -68,9 +68,11 @@ function activarFirma(canvasId, inputId, limpiarId, formId) {
 }
 
 // D2: primero se eligen los servicios y la cantidad; luego aparece una fila por llanta.
-// prepararFila(tr) llena las listas dependientes de cada fila nueva.
-function activarServicios(tipos, prepararFila) {
+// servicios = [[clave, nombre], ...]; prepararFila(tr) llena las listas dependientes de cada fila.
+function activarServicios(servicios, prepararFila) {
   prepararFila = prepararFila || (() => {});
+  const nombres = Object.fromEntries(servicios);
+  const tipos = servicios.map(s => s[0]);
   function tabla(t) { return document.getElementById('tabla-' + t).querySelector('tbody'); }
   function filas(t) { return [...tabla(t).querySelectorAll('tr')].filter(tr => tr.querySelector('td')); }
   function numerar(t) { filas(t).forEach((tr, i) => tr.querySelector('.num').textContent = i + 1); }
@@ -91,7 +93,7 @@ function activarServicios(tipos, prepararFila) {
     while (actuales.length > n) {
       const ultima = actuales[actuales.length - 1];
       const conDatos = [...ultima.querySelectorAll('input:not([type=hidden]), select')].some(c => c.value);
-      if (conDatos && !confirm('La llanta ' + actuales.length + ' de ' + t + ' tiene datos. ¿Quitarla?')) {
+      if (conDatos && !confirm('La llanta ' + actuales.length + ' de ' + nombres[t] + ' tiene datos. ¿Quitarla?')) {
         cant.value = actuales.length; break;
       }
       ultima.remove(); actuales = filas(t);
@@ -100,7 +102,7 @@ function activarServicios(tipos, prepararFila) {
   }
   function contar() {
     const partes = tipos.filter(t => document.getElementById('srv-' + t).checked)
-      .map(t => t + ': ' + filas(t).length);
+      .map(t => nombres[t] + ': ' + filas(t).length);
     document.getElementById('conteo').textContent = partes.length ? 'Total por servicio · ' + partes.join(' · ') : '';
   }
   tipos.forEach(t => {
@@ -116,7 +118,7 @@ function activarServicios(tipos, prepararFila) {
     });
     sincronizar(t);
   });
-  // Copia marca, medida, rin y banda de la primera llanta a las demás
+  // Copia marca, medida, diseño, rin y banda de la primera llanta a las demás
   document.addEventListener('click', e => {
     const t = e.target.dataset && e.target.dataset.copiar;
     if (!t) return;
@@ -130,35 +132,46 @@ function activarServicios(tipos, prepararFila) {
   });
 }
 
-// Listas dependientes de la D2: medida según la marca (catalogo_llantas) y banda según el rin
-// (catalogo_reencauche; las bandas sin rin sirven para todos).
+// Listas dependientes de la D2 (catalogo_llantas: {marca: {medida: [diseños]}}):
+// medida según la marca, diseño original según marca y medida, y banda según el rin
+// (catalogo_reencauche; las bandas sin rin sirven para todos). Algunos servicios no llevan banda.
 function listasLlanta(marcas, bandas) {
   function opciones(select, valores, valor) {
+    if (!select || select.type === 'hidden') return;
     select.innerHTML = '<option value="">—</option>';
     valores.forEach(v => { const o = new Option(v[1], v[0]); if (String(v[0]) === String(valor)) o.selected = true; select.add(o); });
   }
+  const campo = (tr, n) => tr.querySelector('[name="ll_' + n + '[]"]');
   function llenarMedidas(tr, valor) {
-    const marca = tr.querySelector('[name="ll_marca[]"]').value;
-    opciones(tr.querySelector('[name="ll_medida[]"]'), (marcas[marca] || []).map(m => [m, m]), valor);
+    const medidas = Object.keys(marcas[campo(tr, 'marca').value] || {});
+    opciones(campo(tr, 'medida'), medidas.map(m => [m, m]), valor);
+  }
+  function llenarDisenos(tr, valor) {
+    const disenos = (marcas[campo(tr, 'marca').value] || {})[campo(tr, 'medida').value] || [];
+    const sel = campo(tr, 'diseno');
+    opciones(sel, disenos.map(d => [d, d]), valor);
+    if (sel) sel.required = disenos.length > 0;
   }
   function llenarBandas(tr, valor) {
-    const rin = tr.querySelector('[name="ll_rin[]"]').value;
+    const rin = campo(tr, 'rin').value;
     const lista = bandas.filter(b => rin && (!b.rin || b.rin === rin)).map(b => [b.id, b.texto]);
-    opciones(tr.querySelector('[name="ll_banda[]"]'), lista, valor);
+    opciones(campo(tr, 'banda'), lista, valor);
   }
   function prepararFila(tr) {
-    const marca = tr.querySelector('[name="ll_marca[]"]');
-    const rin = tr.querySelector('[name="ll_rin[]"]');
+    const marca = campo(tr, 'marca'), rin = campo(tr, 'rin');
     if (!marca) return;
     if (marca.dataset.valor !== undefined) marca.value = marca.dataset.valor;
     if (rin.dataset.valor !== undefined) rin.value = rin.dataset.valor;
-    llenarMedidas(tr, tr.querySelector('[name="ll_medida[]"]').dataset.valor);
-    llenarBandas(tr, tr.querySelector('[name="ll_banda[]"]').dataset.valor);
+    llenarMedidas(tr, campo(tr, 'medida').dataset.valor);
+    llenarDisenos(tr, (campo(tr, 'diseno') || {dataset: {}}).dataset.valor);
+    const banda = campo(tr, 'banda');
+    if (banda && banda.type !== 'hidden') llenarBandas(tr, banda.dataset.valor);
   }
   document.addEventListener('change', e => {
     const tr = e.target.closest && e.target.closest('tr');
     if (!tr) return;
-    if (e.target.name === 'll_marca[]') llenarMedidas(tr, '');
+    if (e.target.name === 'll_marca[]') { llenarMedidas(tr, ''); llenarDisenos(tr, ''); }
+    if (e.target.name === 'll_medida[]') llenarDisenos(tr, '');
     if (e.target.name === 'll_rin[]') llenarBandas(tr, '');
   });
   return prepararFila;
@@ -239,4 +252,37 @@ document.addEventListener('DOMContentLoaded', () => {
     reducirFoto(i);
     if (i.form) bloquearDobleEnvio(i.form);
   });
+});
+
+// Menú lateral: en celular se abre encima del contenido; en pantalla grande se reduce a íconos
+(function () {
+  const boton = document.getElementById('abrir-menu');
+  if (!boton) return;
+  const movil = () => window.matchMedia('(max-width: 900px)').matches;
+  function cerrarMovil() {
+    document.body.classList.remove('menu-abierto');
+    boton.setAttribute('aria-expanded', 'false');
+  }
+  boton.addEventListener('click', () => {
+    if (movil()) {
+      const abierto = document.body.classList.toggle('menu-abierto');
+      boton.setAttribute('aria-expanded', String(abierto));
+    } else {
+      const cerrado = document.documentElement.classList.toggle('menu-cerrado');
+      localStorage.setItem('menu-cerrado', cerrado ? '1' : '0');
+      boton.setAttribute('aria-expanded', String(!cerrado));
+    }
+  });
+  document.getElementById('velo').addEventListener('click', cerrarMovil);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarMovil(); });
+  if (!movil()) boton.setAttribute('aria-expanded', String(!document.documentElement.classList.contains('menu-cerrado')));
+})();
+
+// Color de cada estado de la llanta
+document.querySelectorAll('.estado').forEach(e => {
+  const t = e.textContent.trim().toLowerCase();
+  if (t.startsWith('rechaz')) e.classList.add('e-rechazo');
+  else if (t === 'finalizada' || t === 'entregada') e.classList.add('e-listo');
+  else if (t.startsWith('en proceso')) e.classList.add('e-alerta');
+  else e.classList.add('e-proceso');
 });

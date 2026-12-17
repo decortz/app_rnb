@@ -29,6 +29,8 @@ def entrar(c, email="admin@test.com", pwd="clave12345"):
     c.get("/logout")
     r = c.post("/login", data={"email": email, "password": pwd}, follow_redirects=True)
     assert r.status_code == 200 and "Salir" in r.get_data(as_text=True), "no pudo iniciar sesión"
+    if r.request.path == "/cuenta/clave":  # contraseña asignada por el administrador
+        c.post("/cuenta/clave", data={"actual": pwd, "nueva": pwd})
 
 
 def crear(c, clave, **datos):
@@ -91,41 +93,52 @@ def test_flujo_completo(app):
 
     # D2 por el operador logístico: 2 llantas + 1 rechazo obvio
     entrar(c, "op@t.com")
-    base = {"sede": "Patio Norte", "planta": "Duitama (Duitama)", "servicio": ["Reencauche"],
-            "cant_Reencauche": "2", "ll_tipo[]": ["Reencauche"] * 2, "ll_serie[]": ["a100", "A200"],
-            "ll_marca[]": ["Michelin"] * 2, "ll_medida[]": ["295/80"] * 2,
-            "ll_rin[]": ["22.5"] * 2, "ll_banda[]": ["1"] * 2,
+    base = {"sede": "Patio Norte", "planta": "Duitama (Duitama)",
+            "servicio": ["Reencauche", "PAT"], "cant_reencauche": "2", "cant_pat": "1",
+            "ll_tipo[]": ["Reencauche", "Reencauche", "PAT"], "ll_serie[]": ["a100", "A200", "p1"],
+            "ll_marca[]": ["Michelin"] * 3, "ll_medida[]": ["295/80"] * 3,
+            "ll_diseno[]": ["XZE"] * 3, "ll_rin[]": ["22.5"] * 3, "ll_banda[]": ["1", "1", ""],
             "rz_serie[]": ["x9"], "rz_codigo[]": ["R01"], "rz_obs[]": ["Corte"],
             "firma_nombre": "Juan", "firma_data": PNG}
-    for malo, texto in [({"planta": "Bogotá"}, "planta"), ({"cant_Reencauche": "3"}, "indicó 3"),
-                        ({"ll_serie[]": ["A1", "a1"]}, "repetida"),
-                        ({"ll_medida[]": ["11R22.5"] * 2}, "marca y medida"),
+    for malo, texto in [({"planta": "Bogotá"}, "planta"), ({"cant_reencauche": "3"}, "indicó 3"),
+                        ({"ll_serie[]": ["A1", "a1", "P1"]}, "repetida"),
+                        ({"ll_medida[]": ["11R22.5"] * 3}, "marca y medida"),
+                        ({"ll_diseno[]": ["", "XZE", "XZE"]}, "diseño original"),
+                        ({"ll_banda[]": ["", "1", ""]}, "elija una banda"),
                         ({"firma_data": "", "foto": (io.BytesIO(b""), "")}, "firma")]:
         r = c.post("/d2/nueva?d1=1", data={**base, **malo})
         assert texto in r.get_data(as_text=True), texto
     r = c.post("/d2/nueva?d1=1", data=base, follow_redirects=True)
     assert "OP-00001" in r.get_data(as_text=True)
-    assert estados(app) == {"A100": "Recolectada", "A200": "Recolectada", "X9": "Rechazo obvio"}
+    assert estados(app) == {"A100": "Recolectada", "A200": "Recolectada", "P1": "Recolectada",
+                            "X9": "Rechazo obvio"}
+    with app.app_context():
+        from app.models import D2OrdenProduccion
+        pat = D2OrdenProduccion.query.filter_by(serie="P1").one()
+        assert (pat.tipo_servicio, pat.banda_id, pat.banda_solicitada, pat.diseno_original) == \
+            ("PAT", None, None, "XZE")
 
     # Movimientos
     hoy = __import__("app.models", fromlist=["hoy"]).hoy().isoformat()
-    c.post("/d2/1/movimiento", data={"accion": "planta", "fecha": hoy, "llanta": ["1", "2"]})
-    c.post("/d2/1/movimiento", data={"accion": "produccion", "llanta": ["1", "2"]})
+    c.post("/d2/1/movimiento", data={"accion": "planta", "fecha": hoy, "llanta": ["1", "2", "3"]})
+    c.post("/d2/1/movimiento", data={"accion": "produccion", "llanta": ["1", "2", "3"]})
     assert estados(app)["A200"] == "Ingresó a producción"
 
     # El cliente busca su llanta por serie y por número de orden
     entrar(c, "cli@t.com")
-    assert "A200" in c.get("/d2?buscar=a200").get_data(as_text=True)
-    assert "A100" in c.get("/d2?buscar=1").get_data(as_text=True)
+    assert "A200" not in c.get("/d2").get_data(as_text=True)  # no carga nada sin buscar
+    assert "A200" in c.get("/d2?texto=a200").get_data(as_text=True)
+    assert "A100" in c.get("/d2?texto=OP-00001").get_data(as_text=True)
 
     # D3 por el supervisor: una finalizada y una rechazada
     entrar(c, "sup@t.com")
     assert "A100" in c.get("/d3/").get_data(as_text=True)
-    ficha = {"codigo_producto": "pt-1", "diseno_original": "XZE", "dot": "1234", "serial": "s1",
+    ficha = {"codigo_producto": "pt-1", "dot": "1234", "serial": "s1",
              "banda_id": "1", "peso_banda": "8,5", "caucho_kg": "1.2", "resultado": "Finalizada",
              "pa_referencia[]": ["P-20"], "pa_cantidad[]": ["2"]}
-    r = c.post("/d3/nueva/1", data={**ficha, "diseno_original": "Otro"})
-    assert "diseño original" in r.get_data(as_text=True)
+    assert "P1" not in c.get("/d3/").get_data(as_text=True)  # el PAT no lleva ficha
+    r = c.post("/d3/nueva/1", data={**ficha, "resultado": ""})
+    assert "estado final" in r.get_data(as_text=True)
     r = c.post("/d3/nueva/1", data=ficha, follow_redirects=True)
     assert "FT-00001" in r.get_data(as_text=True)
     r = c.post("/d3/nueva/2", data={**ficha, "resultado": "Rechazada", "codigo_fvu": "R01"},
@@ -135,7 +148,8 @@ def test_flujo_completo(app):
         from app.models import D3FichaTrabajo
         from app import db
         f1 = db.session.get(D3FichaTrabajo, 1)
-        assert (f1.serie, f1.banda_codigo, f1.parches) == ("A100", "B-01", [{"referencia": "P-20", "cantidad": 2}])
+        assert (f1.serie, f1.banda_codigo, f1.diseno_original, f1.parches) == \
+            ("A100", "B-01", "XZE", [{"referencia": "P-20", "cantidad": 2}])
 
     # D4 factura y D5 rechazo por el auxiliar administrativo
     entrar(c, "aux@t.com")
@@ -157,11 +171,16 @@ def test_flujo_completo(app):
     r = c.post("/d6/1/entregar", data={"firma_nombre": "Ana", "firma_data": PNG},
                follow_redirects=True)
     assert "Entrega registrada" in r.get_data(as_text=True)
-    assert estados(app) == {"A100": "Entregada", "A200": "Entregada", "X9": "Rechazo obvio"}
+    assert estados(app) == {"A100": "Entregada", "A200": "Entregada", "P1": "Ingresó a producción",
+                            "X9": "Rechazo obvio"}
 
     # Listados y exportaciones
     entrar(c)
-    for url in ["/d1", "/d2", "/d3/", "/d4/", "/d5/", "/d6/", "/d2?formato=xlsx", "/d4/?formato=csv",
+    r = c.get("/d4/?cliente=1&formato=csv")
+    assert r.status_code == 200 and "FE-10" in r.get_data(as_text=True)
+    assert "FT-00001" in c.get("/d3/?banda=1").get_data(as_text=True)
+    assert "RM-00001" in c.get(f"/d6/?desde={hoy}&hasta={hoy}").get_data(as_text=True)
+    for url in ["/d1", "/d2", "/d3/", "/d4/", "/d5/", "/d6/", "/d1?texto=OR-1", "/d2?formato=xlsx",
                 "/d2/1", "/d1/1", "/d3/1", "/d4/1", "/d5/1", "/d6/1", "/catalogos/", "/usuarios", "/"]:
         assert c.get(url).status_code == 200, url
 
@@ -230,3 +249,29 @@ def test_propietario_con_espacios_y_reset(tmp_path, monkeypatch):
     app.config["WTF_CSRF_ENABLED"] = False
     assert "restablecida" in app.test_client().get("/salud").get_json()["propietario"]
     entrar(app.test_client(), "yo@empresa.com", "segunda456")
+
+
+def test_recuperar_clave(app):
+    c = app.test_client()
+    entrar(c)
+    c.post("/usuarios/nuevo", data={"nombre": "Ana", "email": "ana@t.com", "rol": "rtc",
+                                    "password": "clave12345", "activo": "on"})
+    c.get("/logout")
+    # Mismo mensaje exista o no el correo
+    for correo in ("ana@t.com", "nadie@t.com"):
+        r = c.post("/recuperar", data={"email": correo})
+        assert "Su cambio de contraseña fue enviado, contacte al administrador" in r.get_data(as_text=True)
+    entrar(c)
+    html = c.get("/usuarios").get_data(as_text=True)
+    assert "Solicitudes de cambio de contraseña" in html and "ana@t.com" in html
+    assert "solicitud(es) de cambio" in c.get("/").get_data(as_text=True)
+    c.post("/usuarios/2", data={"nombre": "Ana", "email": "ana@t.com", "rol": "rtc",
+                                "password": "temporal123", "activo": "on"})
+    assert "Solicitudes de cambio" not in c.get("/usuarios").get_data(as_text=True)
+    # Con la contraseña temporal, la app obliga a cambiarla
+    c.get("/logout")
+    c.post("/login", data={"email": "ana@t.com", "password": "temporal123"})
+    r = c.get("/d1")
+    assert r.status_code == 302 and "/cuenta/clave" in r.headers["Location"]
+    c.post("/cuenta/clave", data={"actual": "temporal123", "nueva": "nueva12345"})
+    assert c.get("/d1").status_code == 200
