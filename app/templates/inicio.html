@@ -16,6 +16,7 @@
 
 <h2>Proceso</h2>
 <div class="tarjetas">
+  {{ tarjeta('🔎', 'Estado de llantas', 'Dónde está cada llanta, en una línea de tiempo', url_for('estado.buscar'), clase='verde') }}
   {% if puede('d1_crear') %}{{ tarjeta('🧑‍💼', 'Orden de reencauche', 'D1 · Nueva solicitud del cliente', url_for('ordenes.d1_nueva'), clase='verde') }}{% endif %}
   {% if puede('d2_crear') %}{{ tarjeta('🚚', 'Orden de producción', 'D2 · Órdenes de reencauche por recoger', url_for('ordenes.d2_lista'), n.d1_abiertas) }}
   {% elif puede('d2_ver') %}{{ tarjeta('🚚', 'Mis llantas' if current_user.rol == 'cliente' else 'Órdenes de producción', 'Buscar por serie o número de orden', url_for('ordenes.d2_lista')) }}{% endif %}

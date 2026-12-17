@@ -39,6 +39,7 @@
 <nav class="menu no-print" id="menu" aria-label="Menú principal">
   <div class="grupo">
     {{ item('🏠', 'Inicio', url_for('ordenes.inicio'), ep == 'ordenes.inicio') }}
+    {{ item('🔎', 'Estado de llantas', url_for('estado.buscar'), ep.startswith('estado.')) }}
   </div>
   <div class="grupo">
     <p class="etiqueta">Proceso</p>
