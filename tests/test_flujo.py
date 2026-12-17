@@ -44,6 +44,17 @@ def estados(app):
         return {ll.serie: ll.estado for ll in D2OrdenProduccion.query.all()}
 
 
+def etapa(c, **filtros):
+    """{serie: etapa actual} en el buscador de estado de llantas."""
+    html = c.get("/estado/", query_string=filtros).get_data(as_text=True)
+    salida = {}
+    for ficha in html.split('<article class="panel ficha-llanta">')[1:]:
+        serie = re.search(r"<h3>Serie (\S+)</h3>", ficha).group(1)
+        actual = re.search(r'aria-current="step">.*?<b>(.*?)</b>', ficha, re.S)
+        salida[serie] = actual.group(1) if actual else "No recibida"
+    return salida
+
+
 def test_flujo_completo(app):
     c = app.test_client()
     assert c.get("/").status_code == 302  # exige sesión
@@ -59,6 +70,9 @@ def test_flujo_completo(app):
                follow_redirects=True)
     assert "al menos una sede" in r.get_data(as_text=True)
     assert c.get("/api/sedes/1").get_json() == ["Patio Norte", "Patio Sur"]
+    c.post("/catalogos/clientes/nuevo", data={
+        "nit": "800999", "nombre": "Otro cliente", "activo": "on", "sede_nombre[]": ["Única"],
+        "sede_direccion[]": ["Cl 1"], "sede_ciudad[]": ["Tunja"]})
 
     # Catálogos estáticos
     crear(c, "llantas", marca="Michelin", diseno="XZE", dimension="295/80", rin="22.5")
@@ -75,7 +89,8 @@ def test_flujo_completo(app):
                               ("sup@t.com", "supervisor_planta", {}),
                               ("aux@t.com", "auxiliar_administrativo", {}),
                               ("coord@t.com", "coordinador_logistico", {}),
-                              ("cli@t.com", "cliente", {"cliente_id": "1"})]:
+                              ("cli@t.com", "cliente", {"cliente_id": "1"}),
+                              ("cli2@t.com", "cliente", {"cliente_id": "2"})]:
         r = c.post("/usuarios/nuevo", data={"nombre": rol, "email": email, "rol": rol,
                                             "password": "clave12345", "activo": "on", **extra},
                    follow_redirects=True)
@@ -118,17 +133,28 @@ def test_flujo_completo(app):
         assert (pat.tipo_servicio, pat.banda_id, pat.banda_solicitada, pat.diseno_original) == \
             ("PAT", None, None, "XZE")
 
+    # Estado de llantas: recién recogidas
+    assert etapa(c, op="OP-00001") == {"A100": "En recolección", "A200": "En recolección",
+                                       "P1": "En recolección", "X9": "No recibida"}
+    assert etapa(c, **{"or": "1"}).keys() == {"A100", "A200", "P1", "X9"}
+    assert etapa(c, serie="a2") == {"A200": "En recolección"}
+    assert "debe ser un número" in c.get("/estado/?op=abc").get_data(as_text=True)
+
     # Movimientos
     hoy = __import__("app.models", fromlist=["hoy"]).hoy().isoformat()
     c.post("/d2/1/movimiento", data={"accion": "planta", "fecha": hoy, "llanta": ["1", "2", "3"]})
     c.post("/d2/1/movimiento", data={"accion": "produccion", "llanta": ["1", "2", "3"]})
     assert estados(app)["A200"] == "Ingresó a producción"
+    assert etapa(c, serie="A200") == {"A200": "Ingresó a producción"}
 
     # El cliente busca su llanta por serie y por número de orden
     entrar(c, "cli@t.com")
     assert "A200" not in c.get("/d2").get_data(as_text=True)  # no carga nada sin buscar
     assert "A200" in c.get("/d2?texto=a200").get_data(as_text=True)
     assert "A100" in c.get("/d2?texto=OP-00001").get_data(as_text=True)
+    assert etapa(c, serie="A100") == {"A100": "Ingresó a producción"}
+    entrar(c, "cli2@t.com")  # otro cliente no ve llantas ajenas
+    assert etapa(c, serie="A100") == {} and etapa(c, op="1") == {}
 
     # D3 por el supervisor: una finalizada y una rechazada
     entrar(c, "sup@t.com")
@@ -150,6 +176,7 @@ def test_flujo_completo(app):
         f1 = db.session.get(D3FichaTrabajo, 1)
         assert (f1.serie, f1.banda_codigo, f1.diseno_original, f1.parches) == \
             ("A100", "B-01", "XZE", [{"referencia": "P-20", "cantidad": 2}])
+    assert etapa(c, serial="s1") == {"A100": "Finalizada", "A200": "Rechazada"}
 
     # D4 factura y D5 rechazo por el auxiliar administrativo
     entrar(c, "aux@t.com")
@@ -162,17 +189,22 @@ def test_flujo_completo(app):
     r = c.post("/d5/nuevo?op=1", data={"llanta": ["2"]}, follow_redirects=True)
     assert "DR-00001" in r.get_data(as_text=True)
     assert estados(app)["A100"] == "En proceso de facturación"
+    assert etapa(c, op="1") == {"A100": "Facturada", "A200": "Documento de rechazo",
+                                "P1": "Ingresó a producción", "X9": "No recibida"}
 
     # D6 remisión por el coordinador y entrega firmada
     entrar(c, "coord@t.com")
     r = c.post("/d6/nuevo?op=1", data={"llanta": ["1", "2"]}, follow_redirects=True)
     html = r.get_data(as_text=True)
     assert "RM-00001" in html and "FE-10" in html
+    assert etapa(c, serie="A100") == {"A100": "En camino a tu vehículo"}  # remisión sin firmar
     r = c.post("/d6/1/entregar", data={"firma_nombre": "Ana", "firma_data": PNG},
                follow_redirects=True)
     assert "Entrega registrada" in r.get_data(as_text=True)
     assert estados(app) == {"A100": "Entregada", "A200": "Entregada", "P1": "Ingresó a producción",
                             "X9": "Rechazo obvio"}
+    assert etapa(c, serie="A100") == {"A100": "Entregada"}
+    assert "Entregada el " in c.get("/estado/?serie=A100").get_data(as_text=True)
 
     # Listados y exportaciones
     entrar(c)
@@ -199,7 +231,7 @@ def test_flujo_completo(app):
     assert "FT-00001" in c.get("/d3/?banda=1").get_data(as_text=True)
     assert "RM-00001" in c.get(f"/d6/?desde={hoy}&hasta={hoy}").get_data(as_text=True)
     for url in ["/d1", "/d2", "/d3/", "/d4/", "/d5/", "/d6/", "/d1?texto=OR-1", "/d2?formato=xlsx",
-                "/d2/1", "/d1/1", "/d3/1", "/d4/1", "/d5/1", "/d6/1", "/catalogos/", "/usuarios", "/"]:
+                "/d2/1", "/d1/1", "/d3/1", "/estado/", "/d4/1", "/d5/1", "/d6/1", "/catalogos/", "/usuarios", "/"]:
         assert c.get(url).status_code == 200, url
 
 

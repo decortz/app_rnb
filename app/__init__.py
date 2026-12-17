@@ -117,6 +117,7 @@ def create_app():
     from .catalogos import bp as catalogos_bp
     from .cierre import bp as cierre_bp
     from .datos import bp as datos_bp
+    from .estado import bp as estado_bp
     from .fichas import bp as fichas_bp
     from .ordenes import bp as ordenes_bp
     from .seed import init_db
@@ -127,6 +128,7 @@ def create_app():
     app.register_blueprint(fichas_bp)
     app.register_blueprint(cierre_bp)
     app.register_blueprint(datos_bp)
+    app.register_blueprint(estado_bp)
 
     from .auth import solicitudes_pendientes
     from .datos import puede_entrar as puede_datos

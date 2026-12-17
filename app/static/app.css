@@ -219,3 +219,53 @@ body.sin-menu .aviso { max-width: 400px; margin: 20px auto 0; }
 .opciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 14px; }
 .opcion { margin: 4px 0; padding: 8px 12px; border: 1px solid var(--borde); border-radius: 8px; }
 .opcion:has(input:checked) { border-color: var(--azul); background: var(--azul-claro); }
+
+/* ---------------------------------------------------------- estado de llantas: línea de tiempo
+   Cada etapa tiene un punto y el tramo hacia la siguiente:
+   verde = proceso realizado, amarillo = pendiente. La llanta queda sobre el punto actual. */
+.ficha-llanta { padding-bottom: 26px; }
+.encabezado-llanta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.encabezado-llanta h3 { margin: 0 0 4px; font-size: 1.2rem; }
+.datos-llanta { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 0; color: var(--gris); font-size: .92rem; }
+.datos-llanta span + span::before { content: "·"; margin: 0 8px; color: var(--borde); }
+
+.linea-tiempo { --punto: 22px; --grosor: 6px; list-style: none; margin: 34px 0 0; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); }
+.etapa { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 0 4px; }
+/* Tramo hacia la siguiente etapa (del centro de este punto al centro del siguiente) */
+.etapa:not(:last-child)::after { content: ""; position: absolute; top: calc(var(--punto) / 2 - var(--grosor) / 2); left: 50%; width: 100%; height: var(--grosor); background: var(--amarillo); z-index: 0; }
+.etapa.tramo-hecho::after { background: var(--verde); }
+.punto { position: relative; z-index: 1; width: var(--punto); height: var(--punto); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; color: #fff; background: var(--amarillo); box-shadow: 0 0 0 4px #fff; }
+.etapa.hecha .punto { background: var(--verde); }
+.texto-etapa { display: flex; flex-direction: column; gap: 1px; margin-top: 12px; line-height: 1.25; }
+.texto-etapa b { font-size: .92rem; font-weight: 600; }
+.etapa.pendiente .texto-etapa b { color: var(--gris); font-weight: 500; }
+.etapa.actual .texto-etapa b { color: var(--verde-oscuro); font-weight: 700; }
+.texto-etapa small { font-size: .78rem; }
+.texto-etapa .fecha { color: var(--negro); }
+
+/* La llanta, sobre el punto de la etapa actual */
+.llanta-actual { position: absolute; z-index: 2; top: calc(var(--punto) / 2 - 22px); left: calc(50% - 22px); width: 44px; height: 44px; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .3)); }
+.etapa.actual .punto { visibility: hidden; }
+.etapa.actual .texto-etapa { margin-top: 26px; }
+.llanta-svg { display: block; width: 100%; height: 100%; }
+.llanta-svg.girando { animation: rodar 4s linear infinite; }
+@keyframes rodar { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .llanta-svg.girando { animation: none; } }
+
+.leyenda { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-top: 18px; color: var(--gris); font-size: .9rem; }
+.leyenda span { display: inline-flex; align-items: center; gap: 7px; }
+.muestra { display: inline-block; width: 28px; height: 6px; border-radius: 3px; }
+.muestra.verde { background: var(--verde); }
+.muestra.amarilla { background: var(--amarillo); }
+.muestra-llanta .llanta-svg { width: 22px; height: 22px; }
+p.vacio { color: var(--gris); text-align: center; font-style: italic; margin: 0; }
+
+/* En celular la línea de tiempo va de arriba hacia abajo */
+@media (max-width: 760px) {
+  .linea-tiempo { grid-template-columns: 1fr; margin-top: 18px; }
+  .etapa { flex-direction: row; align-items: flex-start; text-align: left; padding: 0 0 22px; min-height: 58px; }
+  .etapa:not(:last-child)::after { top: calc(var(--punto) / 2); left: calc(var(--punto) / 2 - var(--grosor) / 2); width: var(--grosor); height: 100%; }
+  .texto-etapa, .etapa.actual .texto-etapa { margin: 0 0 0 16px; }
+  .etapa.actual .texto-etapa { margin-left: 16px; }
+  .llanta-actual { top: calc(var(--punto) / 2 - 20px); left: calc(var(--punto) / 2 - 20px); width: 40px; height: 40px; }
+}
