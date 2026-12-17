@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import db
 from .buscador import LIMITE, Busqueda, opciones_buscador
-from .exportar import exportar, filas_tabla
+from .exportar import descargar_documento, exportar, filas_documento, filas_tabla
 from .models import D2OrdenProduccion, D4Factura, D5DocumentoRechazo, D6Remision, ahora, hoy
 from .ordenes import cargar_op
 from .permisos import puede, requiere
@@ -236,6 +236,8 @@ def detalle(tipo, did):
     if tipo not in DOCS:
         abort(404)
     doc = db.get_or_404(DOCS[tipo]["modelo"], did)
+    if request.args.get("formato"):  # una fila por llanta
+        return descargar_documento(filas_documento(doc, "llantas"), doc.consecutivo)
     return render_template("cierre/detalle.html", tipo=tipo, conf=DOCS[tipo], doc=doc)
 
 

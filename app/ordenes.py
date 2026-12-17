@@ -7,7 +7,7 @@ from sqlalchemy import func
 
 from . import db
 from .buscador import LIMITE, Busqueda, opciones_buscador
-from .exportar import exportar, filas_tabla
+from .exportar import descargar_documento, exportar, filas_documento, filas_tabla
 from .models import (PLANTAS, RECHAZO_OBVIO, SERVICIOS, SERVICIOS_CON_BANDA, TIPOS_SERVICIO,
                      CatalogoFVU, CatalogoLlantas,
                      CatalogoReencauche, Cliente, D1OrdenReencauche, D2OrdenProduccion, ahora, hoy)
@@ -200,6 +200,8 @@ def d1_nueva():
 def d1_detalle(oid):
     o = db.get_or_404(D1OrdenReencauche, oid)
     verificar_cliente(o.cliente_id)
+    if request.args.get("formato"):
+        return descargar_documento(filas_documento(o, "llantas_por_rin"), o.consecutivo)
     ops = sorted({n for (n,) in db.session.query(D2OrdenProduccion.numero_op)
                   .filter_by(d1_id=o.id).distinct()})
     return render_template("d1/detalle.html", o=o, ops=ops)
@@ -482,7 +484,10 @@ def d2_editar(numero):
 @login_required
 @requiere("d2_ver")
 def d2_detalle(numero):
-    return render_template("d2/detalle.html", op=cargar_op(numero), hoy=hoy().isoformat())
+    op = cargar_op(numero)
+    if request.args.get("formato"):  # una fila por llanta (y por rechazo obvio)
+        return descargar_documento(filas_tabla(op.filas), op.consecutivo)
+    return render_template("d2/detalle.html", op=op, hoy=hoy().isoformat())
 
 
 @bp.route("/d2/<int:numero>/movimiento", methods=["POST"])

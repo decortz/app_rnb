@@ -6,7 +6,7 @@ from flask_login import current_user, login_required
 
 from . import db
 from .buscador import LIMITE, Busqueda, opciones_buscador
-from .exportar import exportar, filas_tabla
+from .exportar import descargar_documento, exportar, filas_tabla
 from .models import (SERVICIOS_CON_BANDA, CatalogoMateriales, CatalogoReencauche,
                      D2OrdenProduccion, D3FichaTrabajo, ahora)
 from .ordenes import codigos_fvu, filas
@@ -230,4 +230,6 @@ def editar(fid):
 @requiere("d3_ver")
 def detalle(fid):
     ficha = db.get_or_404(D3FichaTrabajo, fid)
+    if request.args.get("formato"):
+        return descargar_documento(filas_tabla([ficha]), ficha.consecutivo)
     return render_template("d3/detalle.html", ficha=ficha, ll=ficha.d2, materias=MATERIAS_KG)

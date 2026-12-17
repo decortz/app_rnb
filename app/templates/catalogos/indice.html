@@ -5,5 +5,5 @@
 {% if puede('catalogos') %}<a class="tarjeta" href="{{ url_for('catalogos.clientes') }}"><b>Clientes y sedes</b></a>{% endif %}
 {% for clave, titulo in catalogos.items() %}<a class="tarjeta" href="{{ url_for('catalogos.lista', clave=clave) }}"><b>{{ titulo }}</b></a>{% endfor %}
 </div>
-<p class="sub">Los catálogos también se pueden cargar directo en Supabase (Table Editor &gt; Import data from CSV).</p>
+{% if puede('catalogos_carga') %}<p class="sub">Para cargar muchos registros a la vez use <a href="{{ url_for('datos.inicio') }}#subir">Subir / exportar datos</a>.</p>{% endif %}
 {% endblock %}

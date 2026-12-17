@@ -176,6 +176,24 @@ def test_flujo_completo(app):
 
     # Listados y exportaciones
     entrar(c)
+    r = c.get("/d4/1?formato=csv")
+    assert "llantas_serie" in r.get_data(as_text=True) and "A100" in r.get_data(as_text=True)
+    assert "A200" in c.get("/d2/1?formato=csv").get_data(as_text=True)
+    assert c.get("/d1/1?formato=xlsx").status_code == 200
+    # Varios documentos: Excel con una hoja por documento; CSV en un ZIP
+    import zipfile
+    from openpyxl import load_workbook
+    r = c.post("/datos/exportar", data={"doc": ["d2", "d4", "d6"], "formato": "xlsx",
+                                        "marca": "Michelin"})
+    libro = load_workbook(io.BytesIO(r.data))
+    assert libro.sheetnames == ["d2_orden_produccion", "d4_factura", "d6_remision"]
+    assert libro["d4_factura"].max_row == 2  # encabezado + FE-10
+    r = c.post("/datos/exportar", data={"doc": ["d1", "d3"], "formato": "csv"})
+    assert len(zipfile.ZipFile(io.BytesIO(r.data)).namelist()) == 2
+    r = c.post("/datos/exportar", data={"doc": ["d2"], "formato": "csv", "diseno_banda": "OTRO"})
+    assert r.get_data(as_text=True).count("\n") <= 1  # ninguna llanta con ese diseño
+    r = c.post("/datos/exportar", data={"doc": ["d3"], "formato": "csv", "diseno_banda": "XDE"})
+    assert "A100" in r.get_data(as_text=True)
     r = c.get("/d4/?cliente=1&formato=csv")
     assert r.status_code == 200 and "FE-10" in r.get_data(as_text=True)
     assert "FT-00001" in c.get("/d3/?banda=1").get_data(as_text=True)
@@ -275,3 +293,53 @@ def test_recuperar_clave(app):
     assert r.status_code == 302 and "/cuenta/clave" in r.headers["Location"]
     c.post("/cuenta/clave", data={"actual": "temporal123", "nueva": "nueva12345"})
     assert c.get("/d1").status_code == 200
+
+
+def subir(c, catalogo, texto):
+    return c.post("/datos/subir", data={"catalogo": catalogo,
+                                        "archivo": (io.BytesIO(texto.encode("utf-8")), "datos.csv")},
+                  content_type="multipart/form-data", follow_redirects=True).get_data(as_text=True)
+
+
+def test_subir_catalogos_csv(app):
+    c = app.test_client()
+    entrar(c)
+    assert "marca;diseno;dimension;rin" in c.get("/datos/plantilla/llantas").get_data(as_text=True)
+    html = subir(c, "llantas", "\ufeffmarca;diseno;dimension;rin\nMichelin;XZE;295/80;22.5\n"
+                               "Goodyear;G665;275/80;22.5\n")
+    assert "2 nuevo(s)" in html
+    assert "omitido(s)" in subir(c, "llantas", "marca;diseno;dimension;rin\nMichelin;XZE;295/80;22.5\n")
+    # Con un error no se guarda nada
+    html = subir(c, "llantas", "marca;diseno;dimension;rin\nPirelli;A;1;1\n;sin marca;2;2\n")
+    assert "No se guardó nada" in html and "Fila 3" in html
+    assert "Pirelli" not in c.get("/catalogos/llantas").get_data(as_text=True)
+    assert "faltan las columnas" in subir(c, "reencauche", "marca;diseno\nX;Y\n")
+    # FVU: agrega y actualiza por código; separador coma también sirve
+    subir(c, "fvu", "codigo,descripcion,categoria\nr01,Corte,Carcasa\n")
+    assert "1 actualizado(s)" in subir(c, "fvu", "codigo,descripcion,categoria\nR01,Corte lateral,Carcasa\n")
+    assert "Corte lateral" in c.get("/catalogos/fvu").get_data(as_text=True)
+    assert "número" in subir(c, "materiales", "materia_prima;referencia;proveedor;marca;costo;lote\n"
+                                              "Parche;20;P;M;abc;L1\n")
+    # Clientes: una fila por sede, mismo NIT = mismo cliente
+    html = subir(c, "clientes", "nit;nombre;direccion;ciudad;correo_contacto;telefono_contacto;"
+                                "sede_nombre;sede_direccion;sede_ciudad\n"
+                                "900;Transportes ABC;;Bogotá;;;Patio Norte;Cra 1;Bogotá\n"
+                                "900;Transportes ABC;;Bogotá;;;Patio Sur;Cra 2;Cota\n")
+    assert "1 nuevo(s)" in html
+    assert c.get("/api/sedes/1").get_json() == ["Patio Norte", "Patio Sur"]
+
+    # Costos e inventarios sube catálogos pero no clientes; otros roles no suben nada
+    for email, rol in [("inv@t.com", "compras_inventarios"), ("rtc@t.com", "rtc")]:
+        c.post("/usuarios/nuevo", data={"nombre": rol, "email": email, "rol": rol,
+                                        "password": "clave12345", "activo": "on"})
+    entrar(c, "inv@t.com")
+    assert "1 nuevo(s)" in subir(c, "reencauche", "marca;referencia;diseno;dimension;rin\nM;B1;XDE;230;22.5\n")
+    assert c.post("/datos/subir", data={"catalogo": "clientes"}).status_code == 403
+    # También edita llantas y bandas una por una; FVU y clientes siguen siendo del administrador
+    crear(c, "llantas", marca="Bridgestone", diseno="R268", dimension="295/80", rin="22.5")
+    assert c.get("/catalogos/reencauche/nuevo").status_code == 200
+    assert c.get("/catalogos/fvu/nuevo").status_code == 403
+    assert c.get("/catalogos/clientes/nuevo").status_code == 403
+    entrar(c, "rtc@t.com")
+    assert c.post("/datos/subir", data={"catalogo": "llantas"}).status_code == 403
+    assert "Subir catálogos" not in c.get("/datos/").get_data(as_text=True)

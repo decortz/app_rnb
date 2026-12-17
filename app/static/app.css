@@ -214,3 +214,8 @@ body.sin-menu .aviso { max-width: 400px; margin: 20px auto 0; }
   body, body.con-menu main { background: #fff; margin: 0; padding: 0; }
   .caja, .panel, dl.datos { box-shadow: none; }
 }
+
+/* ---------------------------------------------------------- subir / exportar */
+.opciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 14px; }
+.opcion { margin: 4px 0; padding: 8px 12px; border: 1px solid var(--borde); border-radius: 8px; }
+.opcion:has(input:checked) { border-color: var(--azul); background: var(--azul-claro); }

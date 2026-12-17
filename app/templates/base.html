@@ -52,6 +52,12 @@
       {{ item('🚚', 'Remisión', url_for('cierre.lista', tipo='d6'), ep.startswith('cierre.') and t == 'd6', 'D6') }}
     {% endif %}
   </div>
+  {% if PUEDE_DATOS() %}
+  <div class="grupo">
+    <p class="etiqueta">Datos</p>
+    {{ item('📊', 'Subir / exportar datos', url_for('datos.inicio'), ep.startswith('datos.')) }}
+  </div>
+  {% endif %}
   {% if puede('catalogos') or puede('catalogos_inventario') or puede('usuarios') %}
   <div class="grupo">
     <p class="etiqueta">Administración</p>

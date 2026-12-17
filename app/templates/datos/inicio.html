@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block titulo %}Subir / exportar datos{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>📊 Subir / exportar datos</h1></div>
+
+{% if docs %}
+<section class="panel buscador">
+  <h2>⬇ Exportar documentos</h2>
+  <p class="sub">Elija los documentos, aplique los filtros que necesite y descargue. Con varios documentos, el Excel trae una hoja por documento y el CSV llega en un archivo ZIP.</p>
+  <form method="post" action="{{ url_for('datos.exportar_docs') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h3>Documentos</h3>
+    <div class="opciones">
+      {% for k, d in docs.items() %}
+      <label class="check opcion"><input type="checkbox" name="doc" value="{{ k }}" checked> {{ d[0] }}</label>
+      {% endfor %}
+    </div>
+    <h3>Filtros <small>(opcionales)</small></h3>
+    <div class="filtros">
+      {% if clientes %}
+      <label>Cliente
+        <select name="cliente"><option value="">Todos</option>
+          {% for c in clientes %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></label>
+      {% endif %}
+      <label>Marca de la carcasa
+        <select name="marca"><option value="">Todas</option>
+          {% for m in marcas %}<option>{{ m }}</option>{% endfor %}</select></label>
+      <label>Diseño de banda
+        <select name="diseno_banda"><option value="">Todos</option>
+          {% for d in disenos %}<option>{{ d }}</option>{% endfor %}</select></label>
+      <label>Desde<input type="date" name="desde"></label>
+      <label>Hasta<input type="date" name="hasta"></label>
+    </div>
+    <p class="sub">La marca y el diseño de banda se buscan en las llantas de cada orden de producción: un documento sale si alguna de sus llantas cumple el filtro.</p>
+    <button name="formato" value="xlsx">⬇ Descargar Excel</button>
+    <button name="formato" value="csv" class="sec">⬇ Descargar CSV</button>
+  </form>
+</section>
+{% endif %}
+
+{% if cargables %}
+<section class="panel pendientes" id="subir">
+  <h2>⬆ Subir catálogos{{ " y clientes" if "clientes" in cargables }} por CSV</h2>
+  <p class="sub">1. Descargue la plantilla del catálogo. 2. Copie sus datos en ella (una fila por registro) y guárdela como CSV. 3. Súbala. Si alguna fila tiene un error, no se guarda nada y la app le dice qué fila corregir.</p>
+  <div class="scroll"><table>
+    <tr><th>Catálogo</th><th>Columnas</th><th>Qué hace la carga</th><th></th></tr>
+    {% for k, nombre in cargables.items() %}
+    <tr><td><b>{{ nombre }}</b></td>
+      <td><small>{{ (columnas_clientes if k == 'clientes' else catalogos[k][2].keys()|list)|join('; ') }}</small></td>
+      <td><small>{% if k == 'fvu' %}Agrega los códigos nuevos y actualiza los que ya existen.
+        {% elif k == 'clientes' %}Una fila por sede. Las filas con el mismo NIT son un solo cliente; si el NIT ya existe, actualiza sus datos y agrega las sedes nuevas.
+        {% else %}Agrega las filas; omite las que ya existen idénticas.{% endif %}</small></td>
+      <td><a class="boton sec" href="{{ url_for('datos.plantilla', clave=k) }}">Plantilla</a></td></tr>
+    {% endfor %}
+  </table></div>
+  <form method="post" action="{{ url_for('datos.subir') }}" enctype="multipart/form-data" class="filtros">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Catálogo
+      <select name="catalogo" required><option value="">—</option>
+        {% for k, nombre in cargables.items() %}<option value="{{ k }}">{{ nombre }}</option>{% endfor %}</select></label>
+    <label>Archivo CSV<input type="file" name="archivo" accept=".csv,text/csv" required></label>
+    <div class="botones-filtro"><button class="verde">⬆ Subir</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

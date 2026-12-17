@@ -3,6 +3,7 @@
 <div class="titulo"><h1>Ficha de trabajo {{ ficha.consecutivo }}</h1>
   <div class="no-print">
     <button class="sec" onclick="window.print()">Imprimir</button>
+    <a class="boton sec" href="?formato=csv">⬇ CSV</a>
     {% if puede('d3_editar') and ll.estado in ['Finalizada', 'Rechazada'] %}<a class="boton" href="{{ url_for('fichas.editar', fid=ficha.id) }}">Editar</a>{% endif %}
   </div>
 </div>

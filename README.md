@@ -39,6 +39,14 @@ Recolectada (D2) → Ingresó a planta (el operador registra la fecha) → Ingre
 Los rechazos obvios del patio quedan en D2 con el estado "Rechazo obvio".
 El PAT (garantía) se registra en la D2 pero no pasa por ficha de trabajo.
 
+**Subir / exportar datos (menú "Datos"):**
+- Exportar: se eligen los documentos (D1 a D6) y se filtran por cliente, marca de la carcasa,
+  diseño de banda y fechas. Excel con una hoja por documento, o ZIP con un CSV por documento.
+  Cada documento abierto tiene además su botón "⬇ CSV" (D4, D5 y D6: una fila por llanta).
+- Subir por CSV: catálogos (rol Costos e inventarios y administrador) y clientes con sus sedes
+  (solo administrador). Cada catálogo tiene su plantilla. Si una fila tiene error, no se guarda
+  nada y la app indica qué fila corregir.
+
 **Siguientes fases:** D7 inventarios y costos, reportes.
 
 ## Puesta en marcha

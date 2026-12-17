@@ -8,6 +8,8 @@ PERMISOS = {
     "usuarios": {"admin"},
     "catalogos": {"admin"},
     "catalogos_inventario": {"admin", "compras_inventarios"},  # catalogo_materiales
+    "catalogos_carga": {"admin", "compras_inventarios"},  # subir catálogos por CSV
+    "clientes_carga": {"admin"},  # subir clientes por CSV
     "d1_crear": {"admin", "rtc", "cliente", "coordinador_logistico"},
     "d1_ver": {"admin", "rtc", "cliente", "coordinador_logistico", "operador_logistico"},
     "d2_crear": {"admin", "operador_logistico", "coordinador_logistico"},
