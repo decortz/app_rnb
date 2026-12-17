@@ -1,15 +1,37 @@
 {% extends "base.html" %}
+{% block titulo %}Inicio{% endblock %}
 {% block contenido %}
 <h1>Hola, {{ current_user.nombre }}</h1>
 <p class="sub">{{ current_user.rol_nombre }}{% if current_user.cliente %} · {{ current_user.cliente.nombre }}{% endif %}</p>
+
+{% macro tarjeta(icono, titulo, texto, url, cifra=None, clase='') %}
+<a class="tarjeta {{ clase }}" href="{{ url }}">
+  {% if cifra %}<span class="cifra" title="Pendientes">{{ cifra }}</span>{% endif %}
+  <span class="icono" aria-hidden="true">{{ icono }}</span>
+  <b>{{ titulo }}</b><span>{{ texto }}</span>
+</a>
+{% endmacro %}
+
+{% if n.claves %}<div class="aviso alerta">🔑 Hay {{ n.claves }} solicitud(es) de cambio de contraseña. <a href="{{ url_for('auth.usuarios') }}">Atenderlas en Usuarios</a>.</div>{% endif %}
+
+<h2>Proceso</h2>
 <div class="tarjetas">
-  {% if puede('catalogos') %}<a class="tarjeta" href="{{ url_for('catalogos.clientes') }}"><b>Clientes y sedes</b><span>Crear clientes antes de las órdenes</span></a>{% endif %}
-  {% if puede('d1_crear') %}<a class="tarjeta" href="{{ url_for('ordenes.d1_nueva') }}"><b>Nueva orden de reencauche</b><span>D1 · Comercial</span></a>{% endif %}
-  {% if puede('d2_crear') %}<a class="tarjeta" href="{{ url_for('ordenes.d2_nueva') }}"><b>Nueva orden de producción</b><span>D2 · Recolección en patio</span></a>{% endif %}
-  {% if puede('d2_ver') %}<a class="tarjeta" href="{{ url_for('ordenes.d2_lista') }}"><b>{% if current_user.rol == 'cliente' %}Mis llantas{% else %}Órdenes de producción{% endif %}</b><span>Buscar por serie o número de orden</span></a>{% endif %}
-  {% if puede('d3_ver') %}<a class="tarjeta" href="{{ url_for('fichas.lista') }}"><b>Fichas de trabajo</b><span>D3 · Llantas en producción</span></a>{% endif %}
-  {% if puede('d4_crear') %}<a class="tarjeta" href="{{ url_for('cierre.nuevo', tipo='d4') }}"><b>Registrar factura</b><span>D4 · Llantas finalizadas</span></a>{% endif %}
-  {% if puede('d5_crear') %}<a class="tarjeta" href="{{ url_for('cierre.nuevo', tipo='d5') }}"><b>Documento de rechazo</b><span>D5 · Llantas rechazadas</span></a>{% endif %}
-  {% if puede('d6_crear') %}<a class="tarjeta" href="{{ url_for('cierre.nuevo', tipo='d6') }}"><b>Nueva remisión</b><span>D6 · Entrega al cliente</span></a>{% endif %}
+  {% if puede('d1_crear') %}{{ tarjeta('🧑‍💼', 'Orden de reencauche', 'D1 · Nueva solicitud del cliente', url_for('ordenes.d1_nueva'), clase='verde') }}{% endif %}
+  {% if puede('d2_crear') %}{{ tarjeta('🚚', 'Orden de producción', 'D2 · Órdenes de reencauche por recoger', url_for('ordenes.d2_lista'), n.d1_abiertas) }}
+  {% elif puede('d2_ver') %}{{ tarjeta('🚚', 'Mis llantas' if current_user.rol == 'cliente' else 'Órdenes de producción', 'Buscar por serie o número de orden', url_for('ordenes.d2_lista')) }}{% endif %}
+  {% if puede('d2_movimientos') %}{{ tarjeta('🏭', 'Ingreso a planta y producción', 'Llantas por mover', url_for('ordenes.d2_lista'), n.por_mover) }}{% endif %}
+  {% if puede('d3_ver') %}{{ tarjeta('🛞', 'Ficha de trabajo', 'D3 · Llantas en producción sin ficha', url_for('fichas.lista'), n.d3) }}{% endif %}
+  {% if puede('d4_crear') %}{{ tarjeta('📄', 'Factura', 'D4 · Órdenes con llantas para facturar', url_for('cierre.lista', tipo='d4'), n.d4) }}{% endif %}
+  {% if puede('d5_crear') %}{{ tarjeta('❌', 'Documento de rechazo', 'D5 · Órdenes con llantas rechazadas', url_for('cierre.lista', tipo='d5'), n.d5) }}{% endif %}
+  {% if puede('d6_crear') %}{{ tarjeta('🚚', 'Remisión', 'D6 · Órdenes con llantas para entregar', url_for('cierre.lista', tipo='d6'), n.d6) }}{% endif %}
 </div>
+
+{% if puede('catalogos') or puede('catalogos_inventario') or puede('usuarios') %}
+<h2>Administración</h2>
+<div class="tarjetas">
+  {% if puede('catalogos') %}{{ tarjeta('👥', 'Clientes y sedes', 'Crear clientes antes de las órdenes', url_for('catalogos.clientes')) }}{% endif %}
+  {% if puede('catalogos') or puede('catalogos_inventario') %}{{ tarjeta('📚', 'Catálogos', 'Llantas, bandas, FVU y materiales', url_for('catalogos.indice')) }}{% endif %}
+  {% if puede('usuarios') %}{{ tarjeta('🔐', 'Usuarios', 'Cuentas, roles y contraseñas', url_for('auth.usuarios'), n.claves) }}{% endif %}
+</div>
+{% endif %}
 {% endblock %}

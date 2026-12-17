@@ -4,6 +4,7 @@
   <div>
     <a class="boton sec" href="?formato=csv">CSV</a>
     <a class="boton sec" href="?formato=xlsx">Excel</a>
+    {% if puede('catalogos_carga') %}<a class="boton sec" href="{{ url_for('datos.inicio') }}#subir">⬆ Subir CSV</a>{% endif %}
     <a class="boton" href="{{ url_for('catalogos.form', clave=clave) }}">+ Nuevo</a>
   </div>
 </div>

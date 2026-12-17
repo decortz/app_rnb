@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% block titulo %}Cambiar contraseña{% endblock %}
 {% block contenido %}
 <form method="post" class="caja angosta">
   <h1>Cambiar contraseña</h1>
+  {% if current_user.cambiar_clave %}<p class="sub">Está usando una contraseña temporal asignada por el administrador. Escríbala como "contraseña actual" y elija una nueva.</p>{% endif %}
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Contraseña actual<input type="password" name="actual" required></label>
-  <label>Nueva contraseña (mínimo 8)<input type="password" name="nueva" minlength="8" required></label>
+  <label>Contraseña actual<input type="password" name="actual" required autocomplete="current-password"></label>
+  <label>Nueva contraseña (mínimo 8 caracteres)<input type="password" name="nueva" minlength="8" required autocomplete="new-password"></label>
   <button>Guardar</button>
 </form>
 {% endblock %}

@@ -5,16 +5,16 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from . import db
-from .exportar import exportar, filas_tabla
-from .models import (CatalogoLlantas, CatalogoMateriales, CatalogoReencauche, D2OrdenProduccion,
-                     D3FichaTrabajo, ahora)
+from .buscador import LIMITE, Busqueda, opciones_buscador
+from .exportar import descargar_documento, exportar, filas_tabla
+from .models import (SERVICIOS_CON_BANDA, CatalogoMateriales, CatalogoReencauche,
+                     D2OrdenProduccion, D3FichaTrabajo, ahora)
 from .ordenes import codigos_fvu, filas
 from .permisos import requiere
 
 bp = Blueprint("fichas", __name__, url_prefix="/d3")
 
 RESULTADOS = ["Finalizada", "Rechazada"]
-SERVICIO_FICHA = "Reencauche"  # el PAT (garantía) tendrá su propio flujo
 MATERIAS_KG = [("caucho_kg", "Caucho"), ("goma_kg", "Goma"), ("cemento_kg", "Cemento"),
                ("disolvente_kg", "Disolvente")]
 
@@ -35,15 +35,6 @@ def kg(valor, etiqueta, errores):
     return v
 
 
-def disenos_para(llanta):
-    """Diseños del catálogo de llantas para la marca (y medida) de la llanta."""
-    q = CatalogoLlantas.query.filter(CatalogoLlantas.marca == llanta.marca,
-                                     CatalogoLlantas.diseno.isnot(None))
-    con_medida = [r.diseno for r in q.filter(CatalogoLlantas.dimension == llanta.medida)]
-    valores = con_medida or [r.diseno for r in q]
-    return sorted({v for v in valores if v})
-
-
 def bandas_para(llanta):
     return [b for b in CatalogoReencauche.query.order_by(CatalogoReencauche.marca,
                                                          CatalogoReencauche.referencia)
@@ -58,7 +49,7 @@ def parches():
 
 
 def _catalogos(llanta):
-    return dict(disenos=disenos_para(llanta), bandas=bandas_para(llanta), parches=parches(),
+    return dict(bandas=bandas_para(llanta), parches=parches(),
                 codigos=codigos_fvu(), resultados=RESULTADOS, materias=MATERIAS_KG)
 
 
@@ -69,9 +60,6 @@ def _guardar(ficha, llanta):
                             ("dot", "DOT"), ("serial", "Serial interno")):
         if not f.get(campo, "").strip():
             errores.append(f"{etiqueta} es obligatorio.")
-    diseno = f.get("diseno_original", "").strip()
-    if diseno not in disenos_para(llanta):
-        errores.append("Elija el diseño original de la llanta (catálogo de llantas).")
     resultado = f.get("resultado")
     if resultado not in RESULTADOS:
         errores.append("Elija el estado final: llanta terminada o rechazo.")
@@ -115,10 +103,10 @@ def _guardar(ficha, llanta):
     ficha.numero_op, ficha.cliente_id = llanta.numero_op, llanta.cliente_id
     ficha.serie, ficha.marca, ficha.medida, ficha.rin = llanta.serie, llanta.marca, llanta.medida, llanta.rin
     ficha.banda_solicitada = llanta.banda_solicitada
+    ficha.diseno_original = llanta.diseno_original
     ficha.fecha_inicio = llanta.fecha_ingreso_produccion
     # Llenados por industria
     ficha.codigo_producto = f["codigo_producto"].strip().upper()
-    ficha.diseno_original = diseno
     ficha.dot = f["dot"].strip().upper()
     ficha.serial = f["serial"].strip().upper()
     ficha.banda_id = banda.id if banda else None
@@ -141,7 +129,7 @@ def _valores(ficha, llanta):
         v = {k: request.form.get(k, "") for k in request.form}
         pa = filas("pa", ["referencia", "cantidad"])
     else:
-        v = {"codigo_producto": ficha.codigo_producto, "diseno_original": ficha.diseno_original,
+        v = {"codigo_producto": ficha.codigo_producto,
              "dot": ficha.dot, "serial": ficha.serial,
              "banda_id": ficha.banda_id or llanta.banda_id,  # por defecto la solicitada
              "peso_banda": ficha.peso_banda, "lote_banda": ficha.lote_banda,
@@ -159,14 +147,30 @@ def _valores(ficha, llanta):
 @login_required
 @requiere("d3_ver")
 def lista():
-    fichas = D3FichaTrabajo.query.order_by(D3FichaTrabajo.id.desc()).all()
-    formato = request.args.get("formato")
-    if formato in ("csv", "xlsx"):
-        return exportar(filas_tabla(fichas), "d3_ficha_trabajo", formato)
-    pendientes = D2OrdenProduccion.query.filter_by(estado="Ingresó a producción",
-                                                   tipo_servicio=SERVICIO_FICHA) \
+    b = Busqueda()
+    resultados = []
+    if b.activa:
+        q = b.cliente_de(D3FichaTrabajo.query, D3FichaTrabajo.cliente_id)
+        q = b.fechas(q, D3FichaTrabajo.fecha_finalizacion)
+        if b.banda:
+            q = q.filter(D3FichaTrabajo.banda_id == b.banda)
+        if b.texto:
+            t = f"%{b.texto}%"
+            condicion = (D3FichaTrabajo.serie.ilike(t) | D3FichaTrabajo.serial.ilike(t)
+                         | D3FichaTrabajo.dot.ilike(t))
+            for prefijo, columna in (("FT", D3FichaTrabajo.id), ("OP", D3FichaTrabajo.numero_op)):
+                if b.texto.startswith(prefijo) and b.numero(prefijo):
+                    condicion = condicion | (columna == b.numero(prefijo))
+            q = q.filter(condicion)
+        resultados = q.order_by(D3FichaTrabajo.id.desc()).limit(LIMITE).all()
+        if request.args.get("formato") in ("csv", "xlsx"):
+            return exportar(filas_tabla(resultados), "d3_ficha_trabajo", request.args["formato"])
+    pendientes = D2OrdenProduccion.query.filter(
+        D2OrdenProduccion.estado == "Ingresó a producción",
+        D2OrdenProduccion.tipo_servicio.in_(SERVICIOS_CON_BANDA)) \
         .order_by(D2OrdenProduccion.fecha_ingreso_produccion).all()
-    return render_template("d3/lista.html", fichas=fichas, pendientes=pendientes)
+    return render_template("d3/lista.html", resultados=resultados, pendientes=pendientes,
+                           **opciones_buscador(con_banda=True))
 
 
 @bp.route("/nueva/<int:d2_id>", methods=["GET", "POST"])
@@ -176,8 +180,9 @@ def nueva(d2_id):
     llanta = db.get_or_404(D2OrdenProduccion, d2_id)
     if llanta.d3:
         return redirect(url_for("fichas.detalle", fid=llanta.d3.id))
-    if llanta.estado != "Ingresó a producción" or llanta.tipo_servicio != SERVICIO_FICHA:
-        flash("La ficha se llena cuando la llanta de reencauche ya ingresó a producción.", "error")
+    if llanta.estado != "Ingresó a producción" or llanta.tipo_servicio not in SERVICIOS_CON_BANDA:
+        flash("La ficha se llena cuando la llanta de reencauche o maquila ya ingresó a producción.",
+              "error")
         return redirect(url_for("fichas.lista"))
     ficha = D3FichaTrabajo()
     if request.method == "POST":
@@ -225,4 +230,6 @@ def editar(fid):
 @requiere("d3_ver")
 def detalle(fid):
     ficha = db.get_or_404(D3FichaTrabajo, fid)
+    if request.args.get("formato"):
+        return descargar_documento(filas_tabla([ficha]), ficha.consecutivo)
     return render_template("d3/detalle.html", ficha=ficha, ll=ficha.d2, materias=MATERIAS_KG)

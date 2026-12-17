@@ -1,26 +1,32 @@
 {% extends "base.html" %}
+{% from "_buscador.html" import buscador with context %}
+{% block titulo %}Fichas de trabajo{% endblock %}
 {% block contenido %}
-<div class="titulo"><h1>D3 · Fichas de trabajo</h1>
-  <div><a class="boton sec" href="?formato=csv">CSV</a><a class="boton sec" href="?formato=xlsx">Excel</a></div>
-</div>
-<h2>Llantas en producción sin ficha ({{ pendientes|length }})</h2>
-<div class="scroll"><table>
-  <tr><th>Orden</th><th>Cliente</th><th>Serie</th><th>Marca</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th><th>Ingresó a producción</th><th></th></tr>
-  {% for ll in pendientes %}
-  <tr><td>{{ ll.consecutivo }}</td><td>{{ ll.cliente.nombre }}</td><td>{{ ll.serie }}</td>
-      <td>{{ ll.marca }}</td><td>{{ ll.medida }}</td><td>{{ ll.rin }}</td><td>{{ ll.banda_solicitada }}</td>
+<div class="titulo"><h1>🛞 Fichas de trabajo</h1></div>
+
+<section class="panel pendientes">
+  <h2>Llantas en producción sin ficha ({{ pendientes|length }})</h2>
+  <p class="sub">Llantas de reencauche y maquila que logística entregó a producción.</p>
+  <div class="scroll"><table>
+    <tr><th>Orden</th><th>Cliente</th><th>Servicio</th><th>Serie</th><th>Marca</th><th>Medida</th><th>Diseño original</th><th>Rin</th><th>Banda solicitada</th><th>Ingresó a producción</th><th></th></tr>
+    {% for ll in pendientes %}
+    <tr><td>{{ ll.consecutivo }}</td><td>{{ ll.cliente.nombre }}</td><td>{{ ll.tipo_servicio }}</td><td>{{ ll.serie }}</td>
+      <td>{{ ll.marca }}</td><td>{{ ll.medida }}</td><td>{{ ll.diseno_original or '—' }}</td><td>{{ ll.rin }}</td><td>{{ ll.banda_solicitada }}</td>
       <td>{{ ll.fecha_ingreso_produccion.strftime('%Y-%m-%d %H:%M') }}</td>
       <td>{% if puede('d3_crear') %}<a class="boton" href="{{ url_for('fichas.nueva', d2_id=ll.id) }}">Llenar ficha</a>{% endif %}</td></tr>
-  {% else %}<tr><td colspan="9">No hay llantas pendientes.</td></tr>{% endfor %}
-</table></div>
-<h2>Fichas registradas</h2>
+    {% else %}<tr><td colspan="11" class="vacio">No hay llantas pendientes.</td></tr>{% endfor %}
+  </table></div>
+</section>
+
+{% call buscador('Buscar fichas de trabajo', 'Serie, DOT, serial, FT-00012 u OP-00012', con_banda=True) %}
 <div class="scroll"><table>
-  <tr><th>Ficha</th><th>Finalización</th><th>Orden</th><th>Cliente</th><th>Serie</th><th>DOT</th><th>Serial</th><th>Resultado</th><th>Supervisor</th></tr>
-  {% for x in fichas %}
+  <tr><th>Ficha</th><th>Finalización</th><th>Orden</th><th>Cliente</th><th>Serie</th><th>DOT</th><th>Serial</th><th>Banda</th><th>Resultado</th><th>Supervisor</th></tr>
+  {% for x in resultados %}
   <tr><td><a href="{{ url_for('fichas.detalle', fid=x.id) }}">{{ x.consecutivo }}</a></td>
-      <td>{{ x.fecha_finalizacion.strftime('%Y-%m-%d') }}</td><td>OP-{{ '%05d'|format(x.numero_op) }}</td>
-      <td>{{ x.cliente.nombre }}</td><td>{{ x.serie }}</td><td>{{ x.dot }}</td><td>{{ x.serial }}</td>
-      <td><span class="estado">{{ x.resultado }}</span>{% if x.codigo_fvu %} {{ x.codigo_fvu }}{% endif %}</td><td>{{ x.supervisor.nombre }}</td></tr>
-  {% else %}<tr><td colspan="9">Sin fichas.</td></tr>{% endfor %}
+    <td>{{ x.fecha_finalizacion.strftime('%Y-%m-%d') }}</td><td>OP-{{ '%05d'|format(x.numero_op) }}</td>
+    <td>{{ x.cliente.nombre }}</td><td>{{ x.serie }}</td><td>{{ x.dot }}</td><td>{{ x.serial }}</td><td>{{ x.banda_codigo or '—' }}</td>
+    <td><span class="estado">{{ x.resultado }}</span>{% if x.codigo_fvu %} {{ x.codigo_fvu }}{% endif %}</td><td>{{ x.supervisor.nombre }}</td></tr>
+  {% else %}<tr><td colspan="10" class="vacio">No se encontraron fichas.</td></tr>{% endfor %}
 </table></div>
+{% endcall %}
 {% endblock %}

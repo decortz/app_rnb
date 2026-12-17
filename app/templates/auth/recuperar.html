@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Recuperar contraseña{% endblock %}
+{% block contenido %}
+<div class="ingreso">
+  <div class="caja angosta">
+    <img class="logo-ingreso" src="{{ LOGO_URL }}" alt="Renoboy">
+    <h1 class="nombre-app">RenoApp</h1>
+    <h2 class="centrado">Recuperar contraseña</h2>
+    {% if enviado %}
+      <div class="aviso ok">Su cambio de contraseña fue enviado, contacte al administrador.</div>
+      <a class="boton" href="{{ url_for('auth.login') }}">Volver al ingreso</a>
+    {% else %}
+      <p class="sub">Escriba el correo con el que ingresa. El administrador le asignará una
+        contraseña temporal, que deberá cambiar al entrar.</p>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Correo<input type="email" name="email" required autofocus></label>
+        <button>Solicitar cambio</button>
+        <a class="boton sec" href="{{ url_for('auth.login') }}">Cancelar</a>
+      </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

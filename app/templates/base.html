@@ -3,28 +3,78 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block titulo %}Control reencauche{% endblock %}</title>
+  <meta name="theme-color" content="#0078bf">
+  <title>{% block titulo %}Control reencauche{% endblock %} · RenoApp</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script>
+    // Recuerda si el menú quedó cerrado en pantallas grandes (antes de pintar, para evitar saltos)
+    if (localStorage.getItem('menu-cerrado') === '1' && window.innerWidth > 900)
+      document.documentElement.classList.add('menu-cerrado');
+  </script>
 </head>
-<body>
+<body class="{{ 'con-menu' if current_user.is_authenticated else 'sin-menu' }}">
 {% if current_user.is_authenticated %}
-<header class="barra no-print">
-  <a class="marca" href="{{ url_for('ordenes.inicio') }}">Control reencauche</a>
-  <nav>
-    {% if puede('d1_ver') %}<a href="{{ url_for('ordenes.d1_lista') }}">D1 Reencauche</a>{% endif %}
-    {% if puede('d2_ver') %}<a href="{{ url_for('ordenes.d2_lista') }}">{{ 'Mis llantas' if current_user.rol == 'cliente' else 'D2 Producción' }}</a>{% endif %}
-    {% if puede('d3_ver') %}<a href="{{ url_for('fichas.lista') }}">D3 Fichas</a>{% endif %}
-    {% if puede('d456_ver') %}<a href="{{ url_for('cierre.lista', tipo='d4') }}">D4 Facturas</a>
-      <a href="{{ url_for('cierre.lista', tipo='d5') }}">D5 Rechazos</a>
-      <a href="{{ url_for('cierre.lista', tipo='d6') }}">D6 Remisiones</a>{% endif %}
-    {% if puede('catalogos') %}<a href="{{ url_for('catalogos.clientes') }}">Clientes</a>{% endif %}
-    {% if puede('catalogos') or puede('catalogos_inventario') %}<a href="{{ url_for('catalogos.indice') }}">Catálogos</a>{% endif %}
-    {% if puede('usuarios') %}<a href="{{ url_for('auth.usuarios') }}">Usuarios</a>{% endif %}
-    <a href="{{ url_for('auth.cambiar_clave') }}">{{ current_user.nombre }}</a>
-    <a href="{{ url_for('auth.logout') }}">Salir</a>
-  </nav>
+{% set ep = request.endpoint or '' %}
+{% macro item(icono, texto, url, activo, codigo='', aviso=0) %}
+  <a href="{{ url }}" class="{{ 'activo' if activo }}" title="{{ texto }}">
+    <span class="icono" aria-hidden="true">{{ icono }}</span>
+    <span class="texto">{{ texto }}{% if codigo %} <small>{{ codigo }}</small>{% endif %}</span>
+    {% if aviso %}<span class="globo" title="Pendientes">{{ aviso }}</span>{% endif %}
+  </a>
+{% endmacro %}
+<header class="superior no-print">
+  <button type="button" class="hamburguesa" id="abrir-menu" aria-label="Abrir o cerrar el menú" aria-controls="menu" aria-expanded="false">
+    <span></span><span></span><span></span>
+  </button>
+  <a class="marca" href="{{ url_for('ordenes.inicio') }}"><img src="{{ LOGO_URL }}" alt="Renoboy"><span>RenoApp</span></a>
+  <div class="usuario">
+    <span class="nombre">{{ current_user.nombre }}</span>
+    <span class="rol">{{ current_user.rol_nombre }}</span>
+  </div>
 </header>
+
+<nav class="menu no-print" id="menu" aria-label="Menú principal">
+  <div class="grupo">
+    {{ item('🏠', 'Inicio', url_for('ordenes.inicio'), ep == 'ordenes.inicio') }}
+  </div>
+  <div class="grupo">
+    <p class="etiqueta">Proceso</p>
+    {% if puede('d1_ver') %}{{ item('🧑‍💼', 'Orden de reencauche', url_for('ordenes.d1_lista'), ep.startswith('ordenes.d1'), 'D1') }}{% endif %}
+    {% if puede('d2_ver') %}{{ item('🚚', 'Mis llantas' if current_user.rol == 'cliente' else 'Orden de producción', url_for('ordenes.d2_lista'), ep.startswith('ordenes.d2'), '' if current_user.rol == 'cliente' else 'D2') }}{% endif %}
+    {% if puede('d3_ver') %}{{ item('🛞', 'Ficha de trabajo', url_for('fichas.lista'), ep.startswith('fichas.'), 'D3') }}{% endif %}
+    {% if puede('d456_ver') %}
+      {% set t = (request.view_args or {}).get('tipo') %}
+      {{ item('📄', 'Factura', url_for('cierre.lista', tipo='d4'), ep.startswith('cierre.') and t == 'd4', 'D4') }}
+      {{ item('❌', 'Documento de rechazo', url_for('cierre.lista', tipo='d5'), ep.startswith('cierre.') and t == 'd5', 'D5') }}
+      {{ item('🚚', 'Remisión', url_for('cierre.lista', tipo='d6'), ep.startswith('cierre.') and t == 'd6', 'D6') }}
+    {% endif %}
+  </div>
+  {% if PUEDE_DATOS() %}
+  <div class="grupo">
+    <p class="etiqueta">Datos</p>
+    {{ item('📊', 'Subir / exportar datos', url_for('datos.inicio'), ep.startswith('datos.')) }}
+  </div>
+  {% endif %}
+  {% if puede('catalogos') or puede('catalogos_inventario') or puede('usuarios') %}
+  <div class="grupo">
+    <p class="etiqueta">Administración</p>
+    {% if puede('catalogos') %}{{ item('👥', 'Clientes', url_for('catalogos.clientes'), ep in ('catalogos.clientes', 'catalogos.cliente_form')) }}{% endif %}
+    {% if puede('catalogos') or puede('catalogos_inventario') %}{{ item('📚', 'Catálogos', url_for('catalogos.indice'), ep.startswith('catalogos.') and ep not in ('catalogos.clientes', 'catalogos.cliente_form')) }}{% endif %}
+    {% if puede('usuarios') %}{{ item('🔐', 'Usuarios', url_for('auth.usuarios'), ep.startswith('auth.usuario'), aviso=SOLICITUDES_CLAVE()) }}{% endif %}
+  </div>
+  {% endif %}
+  <div class="grupo">
+    <p class="etiqueta">Cuenta</p>
+    {{ item('🔑', 'Cambiar contraseña', url_for('auth.cambiar_clave'), ep == 'auth.cambiar_clave') }}
+    {{ item('🚪', 'Salir', url_for('auth.logout'), False) }}
+  </div>
+</nav>
+<div class="velo no-print" id="velo"></div>
 {% endif %}
+
 <main>
   {% with mensajes = get_flashed_messages(with_categories=true) %}
     {% for cat, m in mensajes %}<div class="aviso {{ cat }}">{{ m }}</div>{% endfor %}

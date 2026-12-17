@@ -6,8 +6,10 @@ from flask_login import current_user, login_required
 from sqlalchemy import func
 
 from . import db
-from .exportar import exportar, filas_tabla
-from .models import (PLANTAS, RECHAZO_OBVIO, TIPOS_SERVICIO, CatalogoFVU, CatalogoLlantas,
+from .buscador import LIMITE, Busqueda, opciones_buscador
+from .exportar import descargar_documento, exportar, filas_documento, filas_tabla
+from .models import (PLANTAS, RECHAZO_OBVIO, SERVICIOS, SERVICIOS_CON_BANDA, TIPOS_SERVICIO,
+                     CatalogoFVU, CatalogoLlantas,
                      CatalogoReencauche, Cliente, D1OrdenReencauche, D2OrdenProduccion, ahora, hoy)
 from .permisos import puede, requiere
 from .storage import guardar_archivo, guardar_firma
@@ -55,14 +57,18 @@ def rines():
 
 
 def marcas_y_medidas():
-    """{marca: [medidas]} desde catalogo_llantas."""
+    """{marca: {medida: [diseños originales]}} desde catalogo_llantas."""
     resultado = {}
-    for marca, medida in db.session.query(CatalogoLlantas.marca, CatalogoLlantas.dimension):
-        if marca:
-            resultado.setdefault(marca.strip(), set())
-            if medida:
-                resultado[marca.strip()].add(medida.strip())
-    return {m: sorted(v) for m, v in sorted(resultado.items())}
+    for marca, medida, diseno in db.session.query(CatalogoLlantas.marca, CatalogoLlantas.dimension,
+                                                  CatalogoLlantas.diseno):
+        if not marca or not marca.strip():
+            continue
+        medidas = resultado.setdefault(marca.strip(), {})
+        if medida and medida.strip():
+            disenos = medidas.setdefault(medida.strip(), set())
+            if diseno and diseno.strip():
+                disenos.add(diseno.strip())
+    return {m: {d: sorted(x) for d, x in sorted(v.items())} for m, v in sorted(resultado.items())}
 
 
 def bandas():
@@ -81,7 +87,25 @@ def codigos_fvu():
 @bp.route("/")
 @login_required
 def inicio():
-    return render_template("inicio.html")
+    """Tarjetas por proceso con lo pendiente de cada rol."""
+    from .auth import solicitudes_pendientes
+    from .cierre import ordenes_pendientes
+    n = {}
+    if puede("d2_crear"):
+        n["d1_abiertas"] = len(d1_abiertas())
+    if puede("d2_movimientos"):
+        n["por_mover"] = D2OrdenProduccion.query.filter(
+            D2OrdenProduccion.estado.in_(["Recolectada", "Ingresó a planta"])).count()
+    if puede("d3_crear"):
+        n["d3"] = D2OrdenProduccion.query.filter(
+            D2OrdenProduccion.estado == "Ingresó a producción",
+            D2OrdenProduccion.tipo_servicio.in_(SERVICIOS_CON_BANDA)).count()
+    for tipo in ("d4", "d5", "d6"):
+        if puede(f"{tipo}_crear"):
+            n[tipo] = len(ordenes_pendientes(tipo))
+    if puede("usuarios"):
+        n["claves"] = solicitudes_pendientes()
+    return render_template("inicio.html", n=n)
 
 
 @bp.route("/api/sedes/<int:cliente_id>")
@@ -94,22 +118,38 @@ def api_sedes(cliente_id):
 
 # ---------------------------------------------------------------- D1 Orden de reencauche
 
+def d1_abiertas():
+    """Órdenes de reencauche que todavía no tienen orden de producción."""
+    con_op = D2OrdenProduccion.query.with_entities(D2OrdenProduccion.d1_id).distinct()
+    q = D1OrdenReencauche.query.filter(D1OrdenReencauche.id.notin_(con_op))
+    if es_cliente():
+        q = q.filter_by(cliente_id=current_user.cliente_id)
+    return q.order_by(D1OrdenReencauche.id).all()
+
+
 @bp.route("/d1")
 @login_required
 @requiere("d1_ver")
 def d1_lista():
-    q = D1OrdenReencauche.query
-    if es_cliente():
-        q = q.filter_by(cliente_id=current_user.cliente_id)
-    ordenes = q.order_by(D1OrdenReencauche.id.desc()).all()
-    formato = request.args.get("formato")
-    if formato in ("csv", "xlsx"):
-        return exportar(filas_tabla(ordenes), "d1_orden_reencauche", formato)
+    b = Busqueda()
+    resultados = []
+    if b.activa:
+        q = b.cliente_de(D1OrdenReencauche.query, D1OrdenReencauche.cliente_id)
+        q = b.fechas(q, D1OrdenReencauche.fecha)
+        if b.texto:
+            n = b.numero("OR")
+            q = q.filter(D1OrdenReencauche.id == n) if n else q.filter(db.false())
+        resultados = q.order_by(D1OrdenReencauche.id.desc()).limit(LIMITE).all()
+        if request.args.get("formato") in ("csv", "xlsx"):
+            return exportar(filas_tabla(resultados), "d1_orden_reencauche", request.args["formato"])
     ops = {}
-    for d1_id, numero in db.session.query(D2OrdenProduccion.d1_id, D2OrdenProduccion.numero_op) \
-            .distinct():
-        ops.setdefault(d1_id, set()).add(numero)
-    return render_template("d1/lista.html", ordenes=ordenes, ops=ops)
+    ids = [o.id for o in resultados]
+    if ids:
+        for d1_id, numero in db.session.query(D2OrdenProduccion.d1_id, D2OrdenProduccion.numero_op) \
+                .filter(D2OrdenProduccion.d1_id.in_(ids)).distinct():
+            ops.setdefault(d1_id, set()).add(numero)
+    return render_template("d1/lista.html", abiertas=d1_abiertas(), resultados=resultados, ops=ops,
+                           **opciones_buscador())
 
 
 @bp.route("/d1/nueva", methods=["GET", "POST"])
@@ -160,6 +200,8 @@ def d1_nueva():
 def d1_detalle(oid):
     o = db.get_or_404(D1OrdenReencauche, oid)
     verificar_cliente(o.cliente_id)
+    if request.args.get("formato"):
+        return descargar_documento(filas_documento(o, "llantas_por_rin"), o.consecutivo)
     ops = sorted({n for (n,) in db.session.query(D2OrdenProduccion.numero_op)
                   .filter_by(d1_id=o.id).distinct()})
     return render_template("d1/detalle.html", o=o, ops=ops)
@@ -199,7 +241,8 @@ def cargar_op(numero_op):
 
 def _catalogos_d2():
     return dict(plantas=PLANTAS, marcas=marcas_y_medidas(), rines=rines(),
-                bandas=bandas_json(), codigos=codigos_fvu(), tipos=TIPOS_SERVICIO)
+                bandas=bandas_json(), codigos=codigos_fvu(), servicios_def=SERVICIOS,
+                con_banda=SERVICIOS_CON_BANDA)
 
 
 def _validar_d2(cliente, op_actual=None):
@@ -214,13 +257,14 @@ def _validar_d2(cliente, op_actual=None):
     if cab["planta"] not in PLANTAS:
         errores.append("Seleccione la planta.")
 
+    claves = {v: k for k, v in SERVICIOS.items()}
     servicios = [t for t in f.getlist("servicio") if t in TIPOS_SERVICIO]
     if not servicios:
-        errores.append("Elija el servicio: Reencauche, PAT o los dos.")
+        errores.append("Elija al menos un servicio.")
     cantidades = {}
     for t in servicios:
         try:
-            cantidades[t] = int(f.get(f"cant_{t}", ""))
+            cantidades[t] = int(f.get(f"cant_{claves[t]}", ""))
         except ValueError:
             cantidades[t] = -1
         if cantidades[t] < 0:
@@ -229,18 +273,24 @@ def _validar_d2(cliente, op_actual=None):
     catalogo = marcas_y_medidas()
     lista_rines = set(rines())
     llantas, series = [], set()
-    for i, r in enumerate(filas("ll", ["tipo", "serie", "marca", "medida", "rin", "banda"]), 1):
+    for i, r in enumerate(filas("ll", ["tipo", "serie", "marca", "medida", "diseno", "rin",
+                                       "banda"]), 1):
         banda = db.session.get(CatalogoReencauche, int(r["banda"])) if r["banda"].isdigit() else None
         if r["tipo"] not in servicios or not r["serie"]:
             errores.append(f"Llanta {i}: escriba la serie.")
             continue
-        if r["marca"] not in catalogo or r["medida"] not in catalogo.get(r["marca"], []):
+        if r["marca"] not in catalogo or r["medida"] not in catalogo.get(r["marca"], {}):
             errores.append(f"Llanta {i}: elija marca y medida del catálogo de llantas.")
+            continue
+        disenos = catalogo[r["marca"]][r["medida"]]
+        if disenos and r["diseno"] not in disenos:
+            errores.append(f"Llanta {i}: elija el diseño original de la llanta.")
             continue
         if r["rin"] not in lista_rines:
             errores.append(f"Llanta {i}: elija el rin.")
             continue
-        if not banda or (banda.rin and banda.rin.strip() != r["rin"]):
+        lleva_banda = r["tipo"] in SERVICIOS_CON_BANDA
+        if lleva_banda and (not banda or (banda.rin and banda.rin.strip() != r["rin"])):
             errores.append(f"Llanta {i}: elija una banda para rin {r['rin']}.")
             continue
         serie = r["serie"].upper()
@@ -249,8 +299,9 @@ def _validar_d2(cliente, op_actual=None):
             continue
         series.add(serie)
         llantas.append(dict(tipo_servicio=r["tipo"], serie=serie, marca=r["marca"],
-                            medida=r["medida"], rin=r["rin"], banda_id=banda.id,
-                            banda_solicitada=str(banda)))
+                            medida=r["medida"], diseno_original=r["diseno"] or None, rin=r["rin"],
+                            banda_id=banda.id if lleva_banda else None,
+                            banda_solicitada=str(banda) if lleva_banda else None))
     for t in servicios:
         n = sum(1 for d in llantas if d["tipo_servicio"] == t)
         if cantidades.get(t, -1) >= 0 and n != cantidades[t]:
@@ -300,16 +351,17 @@ def _valores_form(op=None):
     if request.method == "POST":
         cab = {k: f.get(k, "") for k in ("sede", "planta", "distribuidor", "observaciones",
                                           "firma_nombre")}
-        ll = filas("ll", ["tipo", "serie", "marca", "medida", "rin", "banda"])
+        ll = filas("ll", ["tipo", "serie", "marca", "medida", "diseno", "rin", "banda"])
         rz = filas("rz", ["serie", "codigo", "obs"])
         servicios = f.getlist("servicio")
-        cant = {t: f.get(f"cant_{t}", "") for t in TIPOS_SERVICIO}
+        cant = {t: f.get(f"cant_{k}", "") for k, t in SERVICIOS.items()}
     elif op:
         c = op.cab
         cab = {"sede": c.sede, "planta": c.planta, "distribuidor": c.distribuidor or "",
                "observaciones": c.observaciones or "", "firma_nombre": c.firma_nombre or ""}
-        ll = [dict(tipo=x.tipo_servicio, serie=x.serie, marca=x.marca, medida=x.medida, rin=x.rin,
-                   banda=str(x.banda_id or "")) for x in op.llantas]
+        ll = [dict(tipo=x.tipo_servicio, serie=x.serie, marca=x.marca, medida=x.medida,
+                   diseno=x.diseno_original or "", rin=x.rin, banda=str(x.banda_id or ""))
+              for x in op.llantas]
         rz = [dict(serie=x.serie or "", codigo=x.codigo_rechazo, obs=x.observacion_llanta or "")
               for x in op.rechazos]
         conteo = op.por_servicio()
@@ -320,30 +372,44 @@ def _valores_form(op=None):
     return {"cab": cab, "filas_ll": ll, "filas_rz": rz, "servicios": servicios, "cant": cant}
 
 
+def ops_por_mover():
+    """Órdenes con llantas por ingresar a planta o por entregar a producción."""
+    filas_d2 = D2OrdenProduccion.query.filter(
+        D2OrdenProduccion.estado.in_(["Recolectada", "Ingresó a planta"])) \
+        .order_by(D2OrdenProduccion.numero_op).all()
+    grupos = {}
+    for f in filas_d2:
+        g = grupos.setdefault(f.numero_op, {"cab": f, "planta": 0, "produccion": 0})
+        g["planta" if f.estado == "Recolectada" else "produccion"] += 1
+    return list(grupos.values())
+
+
 @bp.route("/d2")
 @login_required
 @requiere("d2_ver")
 def d2_lista():
-    q = D2OrdenProduccion.query
-    if es_cliente():
-        q = q.filter_by(cliente_id=current_user.cliente_id)
-    buscar = request.args.get("buscar", "").strip().upper()
-    if buscar:
-        numero = buscar.replace("OP-", "").lstrip("0")
-        condicion = D2OrdenProduccion.serie.ilike(f"%{buscar}%")
-        if numero.isdigit():
-            condicion = condicion | (D2OrdenProduccion.numero_op == int(numero))
-        q = q.filter(condicion)
-    filas_d2 = q.order_by(D2OrdenProduccion.numero_op.desc(), D2OrdenProduccion.id).all()
-    formato = request.args.get("formato")
-    if formato in ("csv", "xlsx"):
-        return exportar(filas_tabla(filas_d2), "d2_orden_produccion", formato)
-    grupos = {}
-    for fila in filas_d2:
-        grupos.setdefault(fila.numero_op, []).append(fila)
-    ordenes = [OrdenP(n, fs) for n, fs in grupos.items()]
-    return render_template("d2/lista.html", ordenes=ordenes, buscar=buscar,
-                           llantas_encontradas=filas_d2 if buscar else [])
+    b = Busqueda()
+    resultados = []
+    if b.activa:
+        q = b.cliente_de(D2OrdenProduccion.query, D2OrdenProduccion.cliente_id)
+        q = b.fechas(q, D2OrdenProduccion.fecha)
+        if b.banda:
+            q = q.filter(D2OrdenProduccion.banda_id == b.banda)
+        if b.texto:
+            condicion = D2OrdenProduccion.serie.ilike(f"%{b.texto}%")
+            n = b.numero("OP")
+            if n:
+                condicion = condicion | (D2OrdenProduccion.numero_op == n)
+            q = q.filter(condicion)
+        resultados = q.order_by(D2OrdenProduccion.numero_op.desc(), D2OrdenProduccion.id) \
+            .limit(LIMITE).all()
+        if request.args.get("formato") in ("csv", "xlsx"):
+            return exportar(filas_tabla(resultados), "d2_orden_produccion", request.args["formato"])
+    return render_template(
+        "d2/lista.html", resultados=resultados,
+        abiertas=d1_abiertas() if puede("d2_crear") else [],
+        por_mover=ops_por_mover() if puede("d2_movimientos") else [],
+        **opciones_buscador(con_banda=True))
 
 
 @bp.route("/d2/nueva", methods=["GET", "POST"])
@@ -351,10 +417,8 @@ def d2_lista():
 @requiere("d2_crear")
 def d2_nueva():
     d1_id = request.args.get("d1", type=int)
-    if not d1_id:
-        return render_template("d2/elegir_d1.html",
-                               ordenes=D1OrdenReencauche.query
-                               .order_by(D1OrdenReencauche.id.desc()).limit(200).all())
+    if not d1_id:  # se elige la orden de reencauche desde la cola de pendientes
+        return redirect(url_for("ordenes.d2_lista"))
     d1 = db.get_or_404(D1OrdenReencauche, d1_id)
     if request.method == "POST":
         errores, cab, llantas, rechazos = _validar_d2(d1.cliente)
@@ -420,7 +484,10 @@ def d2_editar(numero):
 @login_required
 @requiere("d2_ver")
 def d2_detalle(numero):
-    return render_template("d2/detalle.html", op=cargar_op(numero), hoy=hoy().isoformat())
+    op = cargar_op(numero)
+    if request.args.get("formato"):  # una fila por llanta (y por rechazo obvio)
+        return descargar_documento(filas_tabla(op.filas), op.consecutivo)
+    return render_template("d2/detalle.html", op=op, hoy=hoy().isoformat())
 
 
 @bp.route("/d2/<int:numero>/movimiento", methods=["POST"])

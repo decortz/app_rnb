@@ -1,0 +1,38 @@
+{# Buscador al final de cada página de documentos. Solo consulta cuando el usuario busca. #}
+{% macro buscador(titulo, ayuda_texto, con_banda=False) %}
+<section class="panel buscador" id="buscar">
+  <h2>🔍 {{ titulo }}</h2>
+  <form method="get" action="#buscar" class="filtros">
+    <label>N° de documento o serie<input name="texto" value="{{ request.args.get('texto', '') }}" placeholder="{{ ayuda_texto }}" autocapitalize="characters"></label>
+    {% if clientes_f is defined %}
+    <label>Cliente
+      <select name="cliente"><option value="">Todos</option>
+        {% for c in clientes_f %}<option value="{{ c.id }}" {% if request.args.get('cliente') == c.id|string %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+    {% if con_banda %}
+    <label>Banda
+      <select name="banda"><option value="">Todas</option>
+        {% for x in bandas_f %}<option value="{{ x.id }}" {% if request.args.get('banda') == x.id|string %}selected{% endif %}>{{ x }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+    <label>Desde<input type="date" name="desde" value="{{ request.args.get('desde', '') }}"></label>
+    <label>Hasta<input type="date" name="hasta" value="{{ request.args.get('hasta', '') }}"></label>
+    <div class="botones-filtro">
+      <button>Buscar</button>
+      {% if b.activa %}<a class="boton sec" href="{{ request.path }}#buscar">Limpiar</a>{% endif %}
+    </div>
+  </form>
+  {% if b.activa %}
+    {{ caller() }}
+    {% if resultados|length >= limite %}<p class="sub">Se muestran los primeros {{ limite }} resultados: agregue filtros para precisar la búsqueda.</p>{% endif %}
+    {% if resultados %}
+    <p class="descargas">Descargar estos resultados:
+      <a class="boton sec" href="?{{ request.query_string.decode() }}&formato=csv">⬇ CSV</a>
+      <a class="boton sec" href="?{{ request.query_string.decode() }}&formato=xlsx">⬇ Excel</a></p>
+    {% endif %}
+  {% else %}
+    <p class="sub">Use uno o más filtros para ver documentos ya realizados.</p>
+  {% endif %}
+</section>
+{% endmacro %}

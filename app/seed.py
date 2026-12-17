@@ -7,17 +7,23 @@ from .models import Usuario
 
 
 def agregar_columnas_faltantes():
-    """create_all no modifica tablas existentes: agrega las columnas nuevas de los modelos.
-    (No cambia tipos ni borra columnas; esos cambios se hacen a mano en Supabase.)"""
+    """create_all no modifica tablas existentes: agrega las columnas nuevas de los modelos y
+    vuelve opcionales las que la app ya no exige. (No cambia tipos ni borra columnas.)"""
     insp = inspect(db.engine)
     for tabla in db.metadata.sorted_tables:
         if not insp.has_table(tabla.name):
             continue
-        existentes = {c["name"] for c in insp.get_columns(tabla.name)}
+        existentes = {c["name"]: c for c in insp.get_columns(tabla.name)}
         for col in tabla.columns:
             if col.name not in existentes:
                 tipo = col.type.compile(dialect=db.engine.dialect)
                 db.session.execute(text(f'ALTER TABLE "{tabla.name}" ADD COLUMN "{col.name}" {tipo}'))
+            elif (col.nullable and not col.primary_key and not existentes[col.name]["nullable"]
+                  and db.engine.dialect.name == "postgresql"):
+                # Un campo que pasó a ser opcional en la app (p. ej. el diseño original de la D3,
+                # que ahora viene de la D2). Solo se relaja la regla; nunca se borra nada.
+                db.session.execute(text(
+                    f'ALTER TABLE "{tabla.name}" ALTER COLUMN "{col.name}" DROP NOT NULL'))
     db.session.commit()
 
 

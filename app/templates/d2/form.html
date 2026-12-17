@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% macro fila_llanta(r, t) %}
+{% macro fila_llanta(r, t, banda) %}
 <tr>
   <td class="num"></td>
   <td><input type="hidden" name="ll_tipo[]" value="{{ t }}">
@@ -7,9 +7,11 @@
   <td><select name="ll_marca[]" required data-valor="{{ r.marca or '' }}"><option value="">—</option>
       {% for m in marcas %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select></td>
   <td><select name="ll_medida[]" required data-valor="{{ r.medida or '' }}"><option value="">—</option></select></td>
+  <td><select name="ll_diseno[]" data-valor="{{ r.diseno or '' }}"><option value="">—</option></select></td>
   <td><select name="ll_rin[]" required data-valor="{{ r.rin or '' }}"><option value="">—</option>
-      {% for x in rines %}<option value="{{ x }}">{{ x }}</option>{% endfor %}</select></td>
-  <td><select name="ll_banda[]" required data-valor="{{ r.banda or '' }}"><option value="">—</option></select></td>
+      {% for x in rines %}<option value="{{ x }}">{{ x }}</option>{% endfor %}</select>
+      {% if not banda %}<input type="hidden" name="ll_banda[]" value="">{% endif %}</td>
+  {% if banda %}<td><select name="ll_banda[]" required data-valor="{{ r.banda or '' }}"><option value="">—</option></select></td>{% endif %}
   <td><button type="button" class="quitar">✕</button></td>
 </tr>
 {% endmacro %}
@@ -44,27 +46,29 @@
   </div>
 
   <h2>1. Servicio y cantidad de llantas</h2>
+  <p class="sub">Marque los servicios que trae el cliente y escriba cuántas llantas hay de cada uno.</p>
   <div class="servicios">
-  {% for t in tipos %}
+  {% for k, t in servicios_def.items() %}
     <div class="servicio">
-      <label class="check"><input type="checkbox" name="servicio" value="{{ t }}" id="srv-{{ t }}" {% if t in servicios %}checked{% endif %}>
-        {{ 'Reencauche' if t == 'Reencauche' else 'PAT (garantía)' }}</label>
+      <label class="check"><input type="checkbox" name="servicio" value="{{ t }}" id="srv-{{ k }}" {% if t in servicios %}checked{% endif %}>
+        {{ 'PAT (garantía)' if t == 'PAT' else t }}</label>
       <label>Cantidad de llantas
-        <input type="number" name="cant_{{ t }}" id="cant-{{ t }}" min="0" max="200" step="1" inputmode="numeric" value="{{ cant[t] }}"></label>
+        <input type="number" name="cant_{{ k }}" id="cant-{{ k }}" min="0" max="200" step="1" inputmode="numeric" value="{{ cant[t] }}"></label>
     </div>
   {% endfor %}
   </div>
 
   <h2>2. Datos de cada llanta</h2>
-  {% for t in tipos %}
-  <div class="bloque-servicio" id="bloque-{{ t }}">
-    <h3>{{ t }}</h3>
-    <div class="scroll"><table class="filas" id="tabla-{{ t }}">
-      <tr><th>#</th><th>Serie (n° de fuego)</th><th>Marca carcasa</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th><th></th></tr>
-      {% for r in filas_ll if r.tipo == t %}{{ fila_llanta(r, t) }}{% endfor %}
+  {% for k, t in servicios_def.items() %}
+  {% set banda = t in con_banda %}
+  <div class="bloque-servicio" id="bloque-{{ k }}">
+    <h3>{{ 'PAT (garantía)' if t == 'PAT' else t }}{% if not banda %} <small>· sin banda solicitada</small>{% endif %}</h3>
+    <div class="scroll"><table class="filas" id="tabla-{{ k }}">
+      <tr><th>#</th><th>Serie (n° de fuego)</th><th>Marca carcasa</th><th>Medida</th><th>Diseño original</th><th>Rin</th>{% if banda %}<th>Banda solicitada</th>{% endif %}<th></th></tr>
+      {% for r in filas_ll if r.tipo == t %}{{ fila_llanta(r, t, banda) }}{% endfor %}
     </table></div>
-    <template id="fila-{{ t }}">{{ fila_llanta({}, t) }}</template>
-    <button type="button" class="sec" data-copiar="{{ t }}">Copiar marca, medida, rin y banda de la primera llanta a las demás</button>
+    <template id="fila-{{ k }}">{{ fila_llanta({}, t, banda) }}</template>
+    <button type="button" class="sec" data-copiar="{{ k }}">Copiar los datos de la primera llanta a las demás</button>
   </div>
   {% endfor %}
   <p id="conteo"></p>
@@ -96,6 +100,6 @@
 <script>
   activarFirma('firma', 'firma_data', 'limpiar-firma', 'form-op');
   const prepararFila = listasLlanta({{ marcas|tojson }}, {{ bandas|tojson }});
-  activarServicios({{ tipos|tojson }}, prepararFila);
+  activarServicios({{ servicios_def.items()|list|tojson }}, prepararFila);
 </script>
 {% endblock %}

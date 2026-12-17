@@ -4,6 +4,7 @@
 <div class="titulo"><h1>Orden de producción {{ op.consecutivo }}</h1>
   <div class="no-print">
     <button class="sec" onclick="window.print()">Imprimir</button>
+    <a class="boton sec" href="?formato=csv">⬇ CSV</a>
     {% if puede('d2_editar') %}<a class="boton" href="{{ url_for('ordenes.d2_editar', numero=op.numero_op) }}">Editar</a>{% endif %}
   </div>
 </div>
@@ -15,7 +16,7 @@
   <dt>Planta</dt><dd>{{ c.planta }}</dd>
   <dt>Distribuidor</dt><dd>{{ c.distribuidor or '—' }}</dd>
   <dt>Operador logístico</dt><dd>{{ c.operador.nombre }}</dd>
-  <dt>Llantas por servicio</dt><dd>{% for k, v in op.por_servicio().items() %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>
+  <dt>Llantas por servicio</dt><dd>{% for k, v in op.por_servicio().items() if v %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</dd>
   <dt>Observaciones</dt><dd>{{ c.observaciones or '—' }}</dd>
 </dl>
 
@@ -25,12 +26,12 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <div class="scroll"><table>
   <tr>{% if mover %}<th class="no-print"><input type="checkbox" id="todas" title="Marcar todas"></th>{% endif %}
-      <th>#</th><th>Servicio</th><th>Serie</th><th>Marca carcasa</th><th>Medida</th><th>Rin</th><th>Banda solicitada</th>
+      <th>#</th><th>Servicio</th><th>Serie</th><th>Marca carcasa</th><th>Medida</th><th>Diseño original</th><th>Rin</th><th>Banda solicitada</th>
       <th>Estado</th><th>Ingreso a planta</th><th>Ingreso a producción</th><th>Ficha</th></tr>
   {% for ll in op.llantas %}
   <tr>{% if mover %}<td class="no-print"><input type="checkbox" name="llanta" value="{{ ll.id }}"></td>{% endif %}
       <td>{{ loop.index }}</td><td>{{ ll.tipo_servicio }}</td><td>{{ ll.serie }}</td><td>{{ ll.marca }}</td>
-      <td>{{ ll.medida }}</td><td>{{ ll.rin }}</td><td>{{ ll.banda_solicitada }}</td>
+      <td>{{ ll.medida }}</td><td>{{ ll.diseno_original or '—' }}</td><td>{{ ll.rin }}</td><td>{{ ll.banda_solicitada or '—' }}</td>
       <td><span class="estado">{{ ll.estado }}</span></td>
       <td>{{ ll.fecha_ingreso_planta or '' }}</td>
       <td>{{ ll.fecha_ingreso_produccion.strftime('%Y-%m-%d %H:%M') if ll.fecha_ingreso_produccion else '' }}</td>

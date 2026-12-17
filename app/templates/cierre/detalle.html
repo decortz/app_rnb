@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block contenido %}
 <div class="titulo"><h1>{{ conf.nombre|capitalize }} {{ doc.consecutivo }}</h1>
-  <div class="no-print"><button class="sec" onclick="window.print()">Imprimir</button></div>
+  <div class="no-print"><button class="sec" onclick="window.print()">Imprimir</button>
+    <a class="boton sec" href="?formato=csv">⬇ CSV</a></div>
 </div>
 <dl class="datos">
   {% if tipo == 'd4' %}<dt>Número de factura</dt><dd>{{ doc.numero_factura }}</dd><dt>Fecha de factura</dt><dd>{{ doc.fecha_factura }}</dd>{% endif %}

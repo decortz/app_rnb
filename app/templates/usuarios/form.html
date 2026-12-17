@@ -2,6 +2,7 @@
 {% block contenido %}
 <form method="post" class="caja">
   <h1>{{ 'Editar' if u.id else 'Nuevo' }} usuario</h1>
+  {% if u.solicitud_clave %}<div class="aviso alerta">🔑 Esta persona pidió cambiar su contraseña el {{ u.solicitud_clave.strftime('%Y-%m-%d %H:%M') }}. Escriba una contraseña temporal abajo; al entrar se le pedirá cambiarla.</div>{% endif %}
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Nombre<input name="nombre" value="{{ u.nombre or '' }}" required></label>
   <label>Correo<input type="email" name="email" value="{{ u.email or '' }}" required></label>
@@ -17,7 +18,7 @@
       {% for c in clientes %}<option value="{{ c.id }}" {% if u.cliente_id == c.id %}selected{% endif %}>{{ c }}</option>{% endfor %}
     </select>
   </label>
-  <label>Contraseña {% if u.id %}(dejar vacío para no cambiarla){% endif %}
+  <label>Contraseña {% if u.id %}(dejar vacío para no cambiarla; si la cambia, la persona deberá elegir una nueva al entrar){% endif %}
     <input type="password" name="password" minlength="8" {% if not u.id %}required{% endif %}></label>
   <label class="check"><input type="checkbox" name="activo" {% if u.activo != false %}checked{% endif %}> Activo</label>
   <button>Guardar</button>
