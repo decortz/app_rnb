@@ -6,10 +6,11 @@ buscador. Solo se consulta la base cuando el usuario escribe o elige algún filt
 from datetime import date, datetime, time, timedelta
 
 from flask import request
-from sqlalchemy import Date, DateTime
+from sqlalchemy import Date, DateTime, func
 from flask_login import current_user
 
-from .models import CatalogoReencauche, Cliente, D2OrdenProduccion
+from .models import Cliente, D2OrdenProduccion, D3FichaTrabajo
+from .reencauche import disenos
 
 LIMITE = 200  # máximo de resultados por búsqueda
 
@@ -21,7 +22,7 @@ class Busqueda:
         a = request.args
         self.texto = a.get("texto", "").strip().upper()
         self.cliente = a.get("cliente", type=int)
-        self.banda = a.get("banda", type=int)
+        self.banda = a.get("banda", "").strip()  # diseño de banda (producto terminado)
         self.desde = _dia(a.get("desde"))
         self.hasta = _dia(a.get("hasta"))
         if current_user.rol == "cliente":  # un cliente solo ve lo suyo
@@ -46,9 +47,14 @@ class Busqueda:
         return q.filter(columna == self.cliente) if self.cliente else q
 
     def ops_con_banda(self):
-        """Órdenes de producción con alguna llanta de la banda elegida."""
-        return D2OrdenProduccion.query.with_entities(D2OrdenProduccion.numero_op) \
-            .filter(D2OrdenProduccion.banda_id == self.banda).distinct()
+        """Órdenes de producción con alguna llanta del diseño elegido."""
+        return llantas_con_diseno(self.banda).with_entities(D2OrdenProduccion.numero_op).distinct()
+
+
+def llantas_con_diseno(diseno):
+    """Llantas a las que se les aplicó el diseño o, si aún no tienen ficha, que lo solicitaron."""
+    return D2OrdenProduccion.query.outerjoin(D3FichaTrabajo).filter(
+        func.coalesce(D3FichaTrabajo.producto_diseno, D2OrdenProduccion.diseno_solicitado) == diseno)
 
 
 def _dia(valor):
@@ -64,6 +70,5 @@ def opciones_buscador(con_banda=False):
     if current_user.rol != "cliente":
         datos["clientes_f"] = Cliente.query.order_by(Cliente.nombre).all()
     if con_banda:
-        datos["bandas_f"] = CatalogoReencauche.query.order_by(CatalogoReencauche.marca,
-                                                              CatalogoReencauche.referencia).all()
+        datos["bandas_f"] = disenos()
     return datos

@@ -5,7 +5,9 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% for c, (etq, tipo, oblig) in campos.items() %}
     <label>{{ etq }}{% if oblig %} *{% endif %}
-      <input name="{{ c }}" value="{{ obj[c] if obj[c] is not none else '' }}" {% if tipo == 'numero' %}inputmode="decimal"{% endif %} {% if oblig %}required{% endif %} {% if c == 'codigo' and not nuevo %}readonly{% endif %}>
+      {% if tipo == 'estado' %}<select name="{{ c }}" required>
+        {% for e in estados %}<option {% if obj[c] == e %}selected{% endif %}>{{ e }}</option>{% endfor %}</select>
+      {% else %}<input name="{{ c }}" value="{{ obj[c] if obj[c] is not none else '' }}" {% if tipo == 'numero' %}inputmode="decimal"{% endif %} {% if oblig %}required{% endif %} {% if c == 'codigo' and not nuevo %}readonly{% endif %}>{% endif %}
     </label>
   {% endfor %}
   <button>Guardar</button>

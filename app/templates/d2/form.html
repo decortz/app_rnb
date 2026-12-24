@@ -34,7 +34,7 @@
     <dt>Cliente</dt><dd>{{ cliente }}</dd>
     {% if planta_fija %}<dt>Planta</dt><dd>{{ planta_fija }}</dd>{% endif %}
   </dl>
-  {% if not marcas or not rines or not bandas %}<div class="aviso error">Faltan datos en los catálogos de llantas o de reencauche: sin ellos no se pueden elegir marca, medida, rin o banda.</div>{% endif %}
+  {% if not marcas or not rines or not solicitables %}<div class="aviso error">Faltan datos en los catálogos de llantas o de reencauche: sin ellos no se pueden elegir marca, medida, rin o banda.</div>{% endif %}
 
   <div class="rejilla">
     <label>Sede / patio de recolección *
@@ -65,7 +65,7 @@
   <div class="bloque-servicio" id="bloque-{{ k }}">
     <h3>{{ 'PAT (garantía)' if t == 'PAT' else t }}{% if not banda %} <small>· sin banda solicitada</small>{% endif %}</h3>
     <div class="scroll"><table class="filas" id="tabla-{{ k }}">
-      <tr><th>#</th><th>Serie (n° de fuego)</th><th>Marca carcasa</th><th>Medida</th><th>Diseño original</th><th>Rin</th>{% if banda %}<th>Banda solicitada</th>{% endif %}<th></th></tr>
+      <tr><th>#</th><th>Serie (n° de fuego)</th><th>Marca carcasa</th><th>Medida</th><th>Diseño original</th><th>Rin</th>{% if banda %}<th>Diseño de banda solicitado</th>{% endif %}<th></th></tr>
       {% for r in filas_ll if r.tipo == t %}{{ fila_llanta(r, t, banda) }}{% endfor %}
     </table></div>
     <template id="fila-{{ k }}">{{ fila_llanta({}, t, banda) }}</template>
@@ -100,7 +100,7 @@
 {% block scripts %}
 <script>
   activarFirma('firma', 'firma_data', 'limpiar-firma', 'form-op');
-  const prepararFila = listasLlanta({{ marcas|tojson }}, {{ bandas|tojson }});
+  const prepararFila = listasLlanta({{ marcas|tojson }}, {{ solicitables|tojson }});
   activarServicios({{ servicios_def.items()|list|tojson }}, prepararFila);
 </script>
 {% endblock %}

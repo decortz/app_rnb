@@ -17,13 +17,15 @@ from flask_login import current_user, login_required
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import db
-from .catalogos import CATALOGOS
+from .buscador import llantas_con_diseno
+from .catalogos import CATALOGOS, validar_combinacion
 from .erp import filas_erp
 from .exportar import exportar_varios, filas_tabla
-from .models import (CatalogoFVU, CatalogoLlantas, CatalogoReencauche, Cliente,
+from .models import (ESTADOS_REENCAUCHE, CatalogoFVU, CatalogoLlantas, Cliente,
                      D1OrdenReencauche, D2OrdenProduccion, D3FichaTrabajo, D4Factura,
                      D5DocumentoRechazo, D6Remision)
 from .permisos import filtrar_planta, puede
+from .reencauche import disenos as disenos_de_banda
 
 bp = Blueprint("datos", __name__, url_prefix="/datos")
 
@@ -91,13 +93,10 @@ def _filtrar(clave, filtros):
 
     # Marca de la carcasa y diseño de banda: se buscan en las llantas de la D2 (y la D3)
     if filtros["marca"] or filtros["diseno_banda"]:
-        llantas = D2OrdenProduccion.query
+        llantas = llantas_con_diseno(filtros["diseno_banda"]) if filtros["diseno_banda"] \
+            else D2OrdenProduccion.query
         if filtros["marca"]:
             llantas = llantas.filter(D2OrdenProduccion.marca == filtros["marca"])
-        if filtros["diseno_banda"]:
-            bandas = CatalogoReencauche.query.with_entities(CatalogoReencauche.id) \
-                .filter(CatalogoReencauche.diseno == filtros["diseno_banda"])
-            llantas = llantas.filter(D2OrdenProduccion.banda_id.in_(bandas))
         if clave == "d1":
             q = q.filter(modelo.id.in_(llantas.with_entities(D2OrdenProduccion.d1_id)))
         elif clave == "d2":
@@ -116,9 +115,8 @@ def inicio():
         abort(403)
     docs = documentos_visibles()
     marcas = sorted({m for (m,) in db.session.query(CatalogoLlantas.marca).distinct() if m})
-    disenos = sorted({d for (d,) in db.session.query(CatalogoReencauche.diseno).distinct() if d})
     clientes = [] if es_cliente() else Cliente.query.order_by(Cliente.nombre).all()
-    return render_template("datos/inicio.html", docs=docs, marcas=marcas, disenos=disenos,
+    return render_template("datos/inicio.html", docs=docs, marcas=marcas, disenos=disenos_de_banda(),
                            clientes=clientes, cargables=catalogos_cargables(),
                            columnas_clientes=CLIENTES_COLUMNAS, catalogos=CATALOGOS)
 
@@ -187,6 +185,11 @@ def _leer_csv(archivo):
 
 
 def _valor(campo, tipo, oblig, texto, errores, n):
+    if tipo == "estado":
+        texto = texto.lower()
+        if texto and texto not in ESTADOS_REENCAUCHE:
+            errores.append(f"Fila {n}: '{campo}' debe ser {', '.join(ESTADOS_REENCAUCHE)}.")
+            return None
     if oblig and not texto:
         errores.append(f"Fila {n}: falta '{campo}'.")
         return None
@@ -211,6 +214,8 @@ def _cargar_catalogo(clave, filas):
                  for c, (_, tipo, oblig) in campos.items()}
         if clave == "fvu" and datos.get("codigo"):
             datos["codigo"] = datos["codigo"].upper()
+        if clave == "reencauche":
+            errores += [f"Fila {n}: {e}" for e in validar_combinacion(datos)]
         registros.append(datos)
     if errores:
         return errores, 0, 0, 0
@@ -228,6 +233,25 @@ def _cargar_catalogo(clave, filas):
                 actualizados += 1
             else:
                 db.session.add(CatalogoFVU(**d))
+                nuevos += 1
+        return errores, nuevos, actualizados, repetidos
+    if clave == "reencauche":  # una fila por producto y banda: si ya existe, se actualiza
+        existentes = {(r.codigo_producto, r.codigo_banda): r for r in modelo.query}
+        vistos = set()
+        for d in registros:
+            llave = d["codigo_producto"], d["codigo_banda"] = (d["codigo_producto"] or "",
+                                                               d["codigo_banda"] or "")
+            if llave in vistos:
+                errores.append(f"El producto {llave[0]} con la banda {llave[1]} está repetido en "
+                               "el archivo.")
+                continue
+            vistos.add(llave)
+            if llave in existentes:
+                for campo, v in d.items():
+                    setattr(existentes[llave], campo, v)
+                actualizados += 1
+            else:
+                db.session.add(modelo(**d))
                 nuevos += 1
         return errores, nuevos, actualizados, repetidos
     # Los demás catálogos: se agregan las filas; una fila idéntica a otra existente se omite

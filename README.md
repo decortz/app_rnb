@@ -15,7 +15,8 @@ Tecnología: Python (Flask), PostgreSQL en Supabase, despliegue en Railway.
   que se crean junto con el cliente).
 - Catálogos fijos:
   - `catalogo_llantas` (marca de la carcasa, diseño original, dimensión / medida, rin)
-  - `catalogo_reencauche` (marca, referencia o código de banda, diseño, dimensión, rin)
+  - `catalogo_reencauche` (base única: una fila por cada banda que se le puede poner a un producto
+    terminado, con su receta; la app solo ofrece las filas en estado `confirmada`)
   - `catalogo_fvu` (código, descripción, categoría)
   - `catalogo_materiales` (materia prima, referencia, proveedor, marca, costo, lote;
     los parches son las filas con materia prima "Parche")
@@ -31,7 +32,10 @@ Tecnología: Python (Flask), PostgreSQL en Supabase, despliegue en Railway.
 **Qué sale de dónde:**
 - Marca y medida de la llanta: `catalogo_llantas` (la medida se filtra por marca).
 - Diseño original (D3): `catalogo_llantas`, filtrado por la marca de la llanta.
-- Rin (D1, D2): `catalogo_reencauche`. La banda se filtra por el rin elegido.
+- Rin (D1, D2) y diseño de banda solicitado (D2): `catalogo_reencauche`, según medida y rin.
+- Producto terminado, banda, peso y materia prima (D3): `catalogo_reencauche`. El supervisor elige
+  marca, diseño, ancho o banda, y cada lista filtra las demás; las cantidades se calculan solas y
+  no se pueden digitar. Si la medida no está en el catálogo se ofrecen las del mismo rin, con aviso.
 - Códigos de rechazo (D2 rechazo obvio, D3): `catalogo_fvu`.
 - Parches (D3): `catalogo_materiales`.
 
@@ -53,7 +57,8 @@ El PAT (garantía) se registra en la D2 pero no pasa por ficha de trabajo.
   nada y la app indica qué fila corregir.
 
 **Cambios de datos en una base que ya está en uso:** se corren a mano en Supabase los archivos de
-`docs/sql/cambios/`, en orden de fecha. No borran datos (`esquema_supabase.sql` sí los borra).
+`docs/sql/cambios/`, en orden de fecha. Cada uno dice al comienzo si borra algo.
+`esquema_supabase.sql` borra todo, también `catalogo_reencauche`: después hay que volver a cargarlo.
 
 **Siguientes fases:** D7 inventarios y costos, reportes.
 

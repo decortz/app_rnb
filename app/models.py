@@ -172,21 +172,37 @@ class CatalogoLlantas(db.Model):
     rin = db.Column(db.String(20))
 
 
-class CatalogoReencauche(db.Model):
-    """Bandas: marca (ej. Michelin), referencia (código de la banda), diseño (labrado),
-    dimensión (ancho / alto) y rin (diámetro)."""
-    __tablename__ = "catalogo_reencauche"
-    id = db.Column(db.Integer, primary_key=True)
-    marca = db.Column(db.String(120), nullable=False)
-    referencia = db.Column(db.String(120), nullable=False)
-    diseno = db.Column(db.String(120))
-    dimension = db.Column(db.String(60))
-    rin = db.Column(db.String(20))
+# Estado de cada fila del catálogo de reencauche. La app solo ofrece las confirmadas.
+ESTADOS_REENCAUCHE = ["confirmada", "por_confirmar", "sin_banda", "sin_producto", "retirada"]
 
-    def __str__(self):
-        partes = [self.marca, self.diseno or "", f"({self.referencia})"]
-        texto = " ".join(p for p in partes if p)
-        return texto + (f" · {self.dimension}" if self.dimension else "")
+
+class CatalogoReencauche(db.Model):
+    """Base única de bandas y productos: una fila por cada banda (materia prima) que se le puede
+    poner a un producto terminado, con la receta de esa llanta."""
+    __tablename__ = "catalogo_reencauche"
+    __table_args__ = (db.UniqueConstraint("codigo_producto", "codigo_banda",
+                                          name="catalogo_reencauche_combinacion"),)
+    id = db.Column(db.Integer, primary_key=True)
+    estado = db.Column(db.String(20), nullable=False)
+    # Producto terminado: con este nombre y código sale la llanta
+    codigo_producto = db.Column(db.String(60), nullable=False, default="", server_default="")
+    producto_diseno = db.Column(db.String(120))
+    marca = db.Column(db.String(120))
+    dimension = db.Column(db.String(120))  # 295/80R22.5
+    rin = db.Column(db.String(120))
+    tamano = db.Column(db.String(120))  # receta: grande / pequeña
+    # Banda del proveedor (materia prima)
+    codigo_banda = db.Column(db.String(60), nullable=False, default="", server_default="")
+    banda_diseno = db.Column(db.String(200))
+    ancho_banda = db.Column(db.Numeric(12, 3))  # mm
+    peso_banda_kg = db.Column(db.Numeric(12, 3))
+    valor_kg = db.Column(db.Numeric(14, 3))
+    # Receta: consumo por llanta
+    cojin_riven_kg = db.Column(db.Numeric(12, 3))
+    cordon_ralen_kg = db.Column(db.Numeric(12, 3))
+    orbic_rimen_kg = db.Column(db.Numeric(12, 3))
+    cemento_renit_kg = db.Column(db.Numeric(12, 3))
+    observacion = db.Column(db.Text)
 
 
 class CatalogoFVU(db.Model):
@@ -255,8 +271,10 @@ class D2OrdenProduccion(db.Model):
     medida = db.Column(db.String(60))
     rin = db.Column(db.String(20))
     diseno_original = db.Column(db.String(120))  # de catalogo_llantas, según marca y medida
-    banda_id = db.Column(db.Integer, db.ForeignKey("catalogo_reencauche.id", ondelete="SET NULL"))
-    banda_solicitada = db.Column(db.String(200))  # solo Reencauche y Maquila
+    # Lo que pide el cliente (solo Reencauche y Maquila): marca y diseño del producto terminado
+    banda_solicitada = db.Column(db.String(200))  # "RECAMIC XMZ2"
+    marca_solicitada = db.Column(db.String(120))
+    diseno_solicitado = db.Column(db.String(120))
     # Rechazo obvio en el patio (la llanta no se recibe)
     codigo_rechazo = db.Column(db.String(30))
     observacion_llanta = db.Column(db.String(250))
@@ -274,7 +292,6 @@ class D2OrdenProduccion(db.Model):
     d1 = db.relationship("D1OrdenReencauche")
     cliente = db.relationship("Cliente")
     operador = db.relationship("Usuario")
-    banda = db.relationship("CatalogoReencauche")
     d3 = db.relationship("D3FichaTrabajo", back_populates="d2", uselist=False)
 
     @property
@@ -305,18 +322,22 @@ class D3FichaTrabajo(db.Model):
     diseno_original = db.Column(db.String(120))  # viene de la D2
     fecha_inicio = db.Column(db.DateTime)  # cuando ingresó a producción
     # Llenados por industria
-    codigo_producto = db.Column(db.String(60), nullable=False)
     dot = db.Column(db.String(30), nullable=False)
     serial = db.Column(db.String(60), nullable=False)  # consecutivo interno de industria
-    banda_id = db.Column(db.Integer, db.ForeignKey("catalogo_reencauche.id", ondelete="SET NULL"))
+    # Copiados de catalogo_reencauche según la combinación elegida (nadie los digita). Vacíos si
+    # la llanta se rechazó antes de ponerle banda.
+    codigo_producto = db.Column(db.String(60))
+    producto_diseno = db.Column(db.String(120))
+    producto_marca = db.Column(db.String(120))
     banda_codigo = db.Column(db.String(120))
+    banda_diseno = db.Column(db.String(200))
     ancho_banda = db.Column(db.String(60))
     peso_banda = db.Column(db.Numeric(8, 3))  # kg
-    lote_banda = db.Column(db.String(60))
-    caucho_kg = db.Column(db.Numeric(8, 3))
-    goma_kg = db.Column(db.Numeric(8, 3))
-    cemento_kg = db.Column(db.Numeric(8, 3))
-    disolvente_kg = db.Column(db.Numeric(8, 3))
+    cojin_riven_kg = db.Column(db.Numeric(8, 3))
+    cordon_ralen_kg = db.Column(db.Numeric(8, 3))
+    orbic_rimen_kg = db.Column(db.Numeric(8, 3))
+    cemento_renit_kg = db.Column(db.Numeric(8, 3))
+    lote_banda = db.Column(db.String(60))  # lo escribe el supervisor
     parches = db.Column(Lista, default=list)  # [{"referencia", "cantidad"}]
     resultado = db.Column(db.String(20), nullable=False)  # Finalizada / Rechazada
     codigo_fvu = db.Column(db.String(30))
