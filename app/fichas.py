@@ -143,7 +143,6 @@ def _guardar(ficha, llanta):
     ficha.peso_banda = c.get("peso_banda")
     for campo, _ in MATERIAS_KG:
         setattr(ficha, campo, c.get(campo))
-    ficha.lote_banda = (f.get("lote_banda", "").strip().upper() or None) if con_banda else None
     ficha.parches = lista_parches
     ficha.resultado = resultado
     ficha.codigo_fvu = codigo_fvu or None
@@ -159,7 +158,7 @@ def _valores(ficha, llanta):
     else:
         v = {"codigo_producto": ficha.codigo_producto, "codigo_banda": ficha.banda_codigo,
              "dot": ficha.dot, "serial": ficha.serial,
-             "con_banda": "1" if ficha.banda_codigo else "", "lote_banda": ficha.lote_banda,
+             "con_banda": "1" if ficha.banda_codigo else "",
              "resultado": ficha.resultado, "codigo_fvu": ficha.codigo_fvu,
              "observaciones": ficha.observaciones}
         if not ficha.id:  # por defecto, lo que pidió el cliente

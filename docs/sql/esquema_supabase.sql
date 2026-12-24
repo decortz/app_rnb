@@ -255,7 +255,6 @@ CREATE TABLE IF NOT EXISTS d3_ficha_trabajo (
 	cordon_ralen_kg NUMERIC(8, 3), 
 	orbic_rimen_kg NUMERIC(8, 3), 
 	cemento_renit_kg NUMERIC(8, 3), 
-	lote_banda VARCHAR(60), 
 	parches JSONB, 
 	resultado VARCHAR(20) NOT NULL, 
 	codigo_fvu VARCHAR(30), 
