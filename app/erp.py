@@ -129,7 +129,6 @@ MATERIA_PRIMA = [
     ("banda_codigo", _de("d3", "banda_codigo")),
     ("banda_diseno", _de("d3", "banda_diseno")),
     ("banda_ancho", _de("d3", "ancho_banda")),
-    ("banda_lote", _de("d3", "lote_banda")),
     ("banda_kg", _de("d3", "peso_banda")),
     ("cojin_riven_kg", _de("d3", "cojin_riven_kg")),
     ("cordon_ralen_kg", _de("d3", "cordon_ralen_kg")),

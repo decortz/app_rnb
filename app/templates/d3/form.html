@@ -48,7 +48,6 @@
   <div class="rejilla receta">
     <label>Banda (kg)<input data-receta="peso_banda" disabled></label>
     {% for campo, nombre in materias %}<label>{{ nombre }} (kg)<input data-receta="{{ campo }}" disabled></label>{% endfor %}
-    <label>Lote de la banda<input name="lote_banda" value="{{ v.lote_banda }}" autocapitalize="characters"></label>
   </div>
   </div>
   <p class="aviso alerta" id="sin-banda" hidden>Rechazo sin banda: no se cuenta materia prima de banda ni de receta. Si alcanzó a llevar banda, márquelo en el resultado.</p>

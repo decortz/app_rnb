@@ -337,7 +337,6 @@ class D3FichaTrabajo(db.Model):
     cordon_ralen_kg = db.Column(db.Numeric(8, 3))
     orbic_rimen_kg = db.Column(db.Numeric(8, 3))
     cemento_renit_kg = db.Column(db.Numeric(8, 3))
-    lote_banda = db.Column(db.String(60))  # lo escribe el supervisor
     parches = db.Column(Lista, default=list)  # [{"referencia", "cantidad"}]
     resultado = db.Column(db.String(20), nullable=False)  # Finalizada / Rechazada
     codigo_fvu = db.Column(db.String(30))

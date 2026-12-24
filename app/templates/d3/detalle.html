@@ -21,7 +21,7 @@
   <dt>DOT</dt><dd>{{ ficha.dot }}</dd>
   <dt>Serial interno</dt><dd>{{ ficha.serial }}</dd>
   <dt>Banda aplicada</dt><dd>{{ ficha.banda_codigo or 'Sin banda' }}{% if ficha.banda_diseno %} · {{ ficha.banda_diseno }}{% endif %}</dd>
-  <dt>Ancho / peso / lote</dt><dd>{{ ficha.ancho_banda or '—' }} · {{ ficha.peso_banda or '—' }} kg · {{ ficha.lote_banda or '—' }}</dd>
+  <dt>Ancho / peso</dt><dd>{{ ficha.ancho_banda or '—' }} · {{ ficha.peso_banda or '—' }} kg</dd>
   <dt>Inicio de producción</dt><dd>{{ ficha.fecha_inicio.strftime('%Y-%m-%d %H:%M') if ficha.fecha_inicio else '—' }}</dd>
   <dt>Finalización</dt><dd>{{ ficha.fecha_finalizacion.strftime('%Y-%m-%d %H:%M') }}</dd>
   <dt>Supervisor</dt><dd>{{ ficha.supervisor.nombre }}</dd>

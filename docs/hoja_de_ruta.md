@@ -115,7 +115,7 @@ Consumos (descargan inventario):
   - Código de la banda ...................... [BD]
   - Ancho de la banda ....................... [AUTO] (lo saca del código de la banda)
   - Peso de la banda ........................ [MANUAL] (medida en kilos)
-  - Referencia y lote de banda .............. [BD]
+  - Referencia de banda .................... [BD]
   - Caucho (cantidad) ....................... [BD] (solo pide medida en kilos)
   - Goma (cantidad) ......................... [BD] (solo pide medida en kilos)
   - Cemento (cantidad) ...................... [BD] (solo pide medida en kilos)
