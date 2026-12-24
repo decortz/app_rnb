@@ -28,6 +28,8 @@ ROLES = {
     "auxiliar_administrativo": "Auxiliar administrativo",
     "compras_inventarios": "Costos e inventarios",
 }
+# Trabajan en una sola planta: deben tenerla asignada y solo ven los documentos de esa planta
+ROLES_PLANTA = {"operador_logistico", "supervisor_planta", "auxiliar_administrativo"}
 
 # Servicios de la D2: clave (para el formulario) -> nombre (lo que se guarda en la tabla)
 SERVICIOS = {
@@ -43,7 +45,7 @@ TIPOS_SERVICIO = list(SERVICIOS.values())
 SERVICIOS_CON_BANDA = ["Reencauche", "Maquila"]
 
 PLANTAS = ["Zona Franca (Cota)", "Tubará (Barranquilla)", "Duitama (Duitama)", "Cali (Cali)",
-           "Medellín (Medellín)"]
+           "Sabaneta (Medellín)"]
 
 # Estado de cada llanta (lo que ve el cliente) y quién lo marca
 ESTADOS = [
@@ -105,7 +107,8 @@ class Usuario(UserMixin, db.Model):
     email = db.Column(db.String(160), unique=True, nullable=False)
     password_hash = db.Column(db.String(256), nullable=False)
     rol = db.Column(db.String(40), nullable=False)
-    cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id", ondelete="SET NULL"))
+    cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id", ondelete="SET NULL"))  # solo rol Cliente
+    planta = db.Column(db.String(60))  # solo los roles de ROLES_PLANTA
     activo = db.Column(db.Boolean, default=True, server_default=true(), nullable=False)
     # Recuperar contraseña: el usuario la pide desde el ingreso y el administrador la asigna
     solicitud_clave = db.Column(db.DateTime)  # cuándo la pidió (vacío = sin solicitud)
@@ -218,6 +221,7 @@ class D1OrdenReencauche(db.Model):
     rtc_id = Usuario_fk(nullable=False)  # quien la crea (RTC o cliente)
     cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
     sede = db.Column(db.String(160))
+    planta = db.Column(db.String(60))  # vacía solo en órdenes anteriores a este campo
     cantidad_llantas = db.Column(db.Integer, nullable=False)
     llantas_por_rin = db.Column(Lista, nullable=False)  # [{"rin", "cantidad"}]
     observaciones = db.Column(db.Text)
@@ -241,7 +245,7 @@ class D2OrdenProduccion(db.Model):
     d1_id = db.Column(db.Integer, db.ForeignKey("d1_orden_reencauche.id"), nullable=False)
     cliente_id = db.Column(db.Integer, db.ForeignKey("clientes.id"), nullable=False)
     sede = db.Column(db.String(160), nullable=False)
-    planta = db.Column(db.String(60), nullable=False)
+    planta = db.Column(db.String(60), nullable=False)  # viene de la D1
     distribuidor = db.Column(db.String(160))
     operador_id = Usuario_fk(nullable=False)
     # Datos de la llanta

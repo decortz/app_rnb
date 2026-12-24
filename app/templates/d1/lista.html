@@ -10,26 +10,26 @@
   <h2>Órdenes abiertas, sin orden de producción ({{ abiertas|length }})</h2>
   <p class="sub">Pedidos del cliente que logística todavía no ha recogido.</p>
   <div class="scroll"><table>
-    <tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Sede</th><th>Llantas</th><th>Por rin</th><th>Creada por</th></tr>
+    <tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Sede</th><th>Planta</th><th>Llantas</th><th>Por rin</th><th>Creada por</th></tr>
     {% for o in abiertas %}
     <tr><td><a href="{{ url_for('ordenes.d1_detalle', oid=o.id) }}">{{ o.consecutivo }}</a></td>
-      <td>{{ o.fecha.strftime('%Y-%m-%d') }}</td><td>{{ o.cliente.nombre }}</td><td>{{ o.sede or '' }}</td>
+      <td>{{ o.fecha.strftime('%Y-%m-%d') }}</td><td>{{ o.cliente.nombre }}</td><td>{{ o.sede or '' }}</td><td>{{ o.planta or 'Sin asignar' }}</td>
       <td>{{ o.cantidad_llantas }}</td>
       <td>{% for it in o.llantas_por_rin %}{{ it.cantidad }} × {{ it.rin }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
       <td>{{ o.rtc.nombre }}</td></tr>
-    {% else %}<tr><td colspan="7" class="vacio">No hay órdenes abiertas.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8" class="vacio">No hay órdenes abiertas.</td></tr>{% endfor %}
   </table></div>
 </section>
 
 {% call buscador('Buscar órdenes de reencauche', 'Ej. OR-00012 o 12') %}
 <div class="scroll"><table>
-  <tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Sede</th><th>Llantas</th><th>Creada por</th><th>Órdenes de producción</th></tr>
+  <tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Sede</th><th>Planta</th><th>Llantas</th><th>Creada por</th><th>Órdenes de producción</th></tr>
   {% for o in resultados %}
   <tr><td><a href="{{ url_for('ordenes.d1_detalle', oid=o.id) }}">{{ o.consecutivo }}</a></td>
-    <td>{{ o.fecha.strftime('%Y-%m-%d') }}</td><td>{{ o.cliente.nombre }}</td><td>{{ o.sede or '' }}</td>
+    <td>{{ o.fecha.strftime('%Y-%m-%d') }}</td><td>{{ o.cliente.nombre }}</td><td>{{ o.sede or '' }}</td><td>{{ o.planta or 'Sin asignar' }}</td>
     <td>{{ o.cantidad_llantas }}</td><td>{{ o.rtc.nombre }}</td>
     <td>{% for n in ops.get(o.id, [])|sort %}<a href="{{ url_for('ordenes.d2_detalle', numero=n) }}">OP-{{ '%05d'|format(n) }}</a> {% else %}—{% endfor %}</td></tr>
-  {% else %}<tr><td colspan="7" class="vacio">No se encontraron órdenes.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="8" class="vacio">No se encontraron órdenes.</td></tr>{% endfor %}
 </table></div>
 {% endcall %}
 {% endblock %}

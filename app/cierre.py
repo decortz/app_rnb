@@ -12,10 +12,11 @@ from sqlalchemy.exc import IntegrityError
 
 from . import db
 from .buscador import LIMITE, Busqueda, opciones_buscador
+from .erp import filas_erp
 from .exportar import descargar_documento, exportar, filas_documento, filas_tabla
 from .models import D2OrdenProduccion, D4Factura, D5DocumentoRechazo, D6Remision, ahora, hoy
 from .ordenes import cargar_op
-from .permisos import puede, requiere
+from .permisos import filtrar_planta, puede, requiere, verificar_planta
 from .storage import guardar_archivo, guardar_firma
 
 bp = Blueprint("cierre", __name__)
@@ -79,7 +80,8 @@ def _estados_pendientes(tipo):
 
 def ordenes_pendientes(tipo):
     """[(orden de producción, n° de llantas listas para este documento)]."""
-    numeros = sorted({n for (n,) in db.session.query(D2OrdenProduccion.numero_op)
+    numeros = sorted({n for (n,) in filtrar_planta(
+                          db.session.query(D2OrdenProduccion.numero_op), D2OrdenProduccion)
                       .filter(D2OrdenProduccion.estado.in_(_estados_pendientes(tipo)))
                       .distinct()})
     ordenes = [(op, len(candidatas(tipo, op))) for op in (cargar_op(n) for n in numeros)]
@@ -88,7 +90,7 @@ def ordenes_pendientes(tipo):
 
 def _buscar(tipo, b):
     modelo = DOCS[tipo]["modelo"]
-    q = b.cliente_de(modelo.query, modelo.cliente_id)
+    q = b.cliente_de(filtrar_planta(modelo.query, modelo), modelo.cliente_id)
     q = b.fechas(q, modelo.fecha_factura if tipo == "d4" else modelo.fecha)
     if b.banda:
         q = q.filter(modelo.numero_op.in_(b.ops_con_banda()))
@@ -115,11 +117,13 @@ def lista(tipo):
     b = Busqueda()
     resultados = _buscar(tipo, b) if b.activa else []
     if b.activa and request.args.get("formato") in ("csv", "xlsx"):
-        return exportar(filas_tabla(resultados), conf["tabla"], request.args["formato"])
+        formato = request.args["formato"]
+        return exportar(filas_tabla(resultados) if tipo == "d6" else filas_erp(resultados, formato),
+                        conf["tabla"], formato)
     pendientes = ordenes_pendientes(tipo) if puede(conf["permiso"]) else []
     por_entregar = []
     if tipo == "d6" and puede("d6_entregar"):
-        por_entregar = D6Remision.query.filter(D6Remision.fecha_entrega.is_(None)) \
+        por_entregar = filtrar_planta(D6Remision.query, D6Remision).filter(D6Remision.fecha_entrega.is_(None)) \
             .order_by(D6Remision.id).all()
     return render_template("cierre/lista.html", tipo=tipo, conf=conf, pendientes=pendientes,
                            por_entregar=por_entregar, resultados=resultados,
@@ -236,8 +240,11 @@ def detalle(tipo, did):
     if tipo not in DOCS:
         abort(404)
     doc = db.get_or_404(DOCS[tipo]["modelo"], did)
+    verificar_planta(doc)
     if request.args.get("formato"):  # una fila por llanta
-        return descargar_documento(filas_documento(doc, "llantas"), doc.consecutivo)
+        filas = filas_documento(doc, "llantas") if tipo == "d6" else \
+            filas_erp([doc], request.args["formato"])
+        return descargar_documento(filas, doc.consecutivo)
     return render_template("cierre/detalle.html", tipo=tipo, conf=DOCS[tipo], doc=doc)
 
 
@@ -247,6 +254,7 @@ def detalle(tipo, did):
 def entregar(did):
     """Firma del cliente al recibir: las llantas pasan a 'Entregada'."""
     doc = db.get_or_404(D6Remision, did)
+    verificar_planta(doc)
     if doc.fecha_entrega:
         flash("Esta remisión ya fue entregada.", "error")
         return redirect(url_for("cierre.detalle", tipo="d6", did=did))

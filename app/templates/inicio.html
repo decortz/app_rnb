@@ -2,7 +2,8 @@
 {% block titulo %}Inicio{% endblock %}
 {% block contenido %}
 <h1>Hola, {{ current_user.nombre }}</h1>
-<p class="sub">{{ current_user.rol_nombre }}{% if current_user.cliente %} · {{ current_user.cliente.nombre }}{% endif %}</p>
+<p class="sub">{{ current_user.rol_nombre }}{% if current_user.cliente %} · {{ current_user.cliente.nombre }}{% endif %}{% if current_user.planta %} · {{ current_user.planta }}{% endif %}</p>
+{% if limitado_a_planta() and not current_user.planta %}<div class="aviso error">🏭 Su usuario no tiene planta asignada, por eso no ve documentos. Pida al administrador que se la asigne.</div>{% endif %}
 
 {% macro tarjeta(icono, titulo, texto, url, cifra=None, clase='') %}
 <a class="tarjeta {{ clase }}" href="{{ url }}">
@@ -13,6 +14,7 @@
 {% endmacro %}
 
 {% if n.claves %}<div class="aviso alerta">🔑 Hay {{ n.claves }} solicitud(es) de cambio de contraseña. <a href="{{ url_for('auth.usuarios') }}">Atenderlas en Usuarios</a>.</div>{% endif %}
+{% if n.sin_planta %}<div class="aviso alerta">🏭 Hay {{ n.sin_planta }} usuario(s) sin planta asignada: no pueden ver documentos. <a href="{{ url_for('auth.usuarios') }}">Asignarla en Usuarios</a>.</div>{% endif %}
 
 <h2>Proceso</h2>
 <div class="tarjetas">

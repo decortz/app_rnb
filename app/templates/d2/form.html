@@ -32,6 +32,7 @@
   <dl class="datos">
     <dt>Orden de reencauche</dt><dd>{{ d1.consecutivo }} ({{ d1.cantidad_llantas }} llantas: {% for it in d1.llantas_por_rin %}{{ it.cantidad }} × rin {{ it.rin }}{% if not loop.last %}, {% endif %}{% endfor %})</dd>
     <dt>Cliente</dt><dd>{{ cliente }}</dd>
+    {% if planta_fija %}<dt>Planta</dt><dd>{{ planta_fija }}</dd>{% endif %}
   </dl>
   {% if not marcas or not rines or not bandas %}<div class="aviso error">Faltan datos en los catálogos de llantas o de reencauche: sin ellos no se pueden elegir marca, medida, rin o banda.</div>{% endif %}
 
@@ -39,9 +40,9 @@
     <label>Sede / patio de recolección *
       <select name="sede" required><option value="">—</option>
         {% for s in cliente.nombres_sedes %}<option {% if cab.sede == s or (not cab.sede and d1.sede == s) %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
-    <label>Planta *
+    {% if not planta_fija %}<label>Planta *
       <select name="planta" required><option value="">—</option>
-        {% for p in plantas %}<option {% if cab.planta == p %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+        {% for p in plantas %}<option {% if cab.planta == p %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>{% endif %}
     <label>Distribuidor (opcional)<input name="distribuidor" value="{{ cab.distribuidor or '' }}"></label>
   </div>
 

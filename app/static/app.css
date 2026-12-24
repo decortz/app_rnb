@@ -123,6 +123,7 @@ html.menu-cerrado body.con-menu main { margin-left: var(--menu-mini); }
 .tarjeta.verde { border-top-color: var(--verde); }
 
 /* ---------------------------------------------------------- formularios */
+[hidden] { display: none !important; }
 label { display: block; margin: 12px 0; font-weight: 600; font-size: .95rem; }
 label.check { font-weight: 500; display: flex; align-items: center; gap: 8px; }
 input, select, textarea { display: block; width: 100%; margin-top: 5px; padding: 10px 12px; font: inherit; font-size: 16px; color: var(--negro); border: 1px solid var(--borde); border-radius: 8px; background: #fff; transition: border-color .15s, box-shadow .15s; }

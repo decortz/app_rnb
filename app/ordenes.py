@@ -11,7 +11,8 @@ from .exportar import descargar_documento, exportar, filas_documento, filas_tabl
 from .models import (PLANTAS, RECHAZO_OBVIO, SERVICIOS, SERVICIOS_CON_BANDA, TIPOS_SERVICIO,
                      CatalogoFVU, CatalogoLlantas,
                      CatalogoReencauche, Cliente, D1OrdenReencauche, D2OrdenProduccion, ahora, hoy)
-from .permisos import puede, requiere
+from .permisos import (filtrar_planta, limitado_a_planta, puede, requiere,
+                       verificar_planta)
 from .storage import guardar_archivo, guardar_firma
 
 bp = Blueprint("ordenes", __name__)
@@ -88,16 +89,16 @@ def codigos_fvu():
 @login_required
 def inicio():
     """Tarjetas por proceso con lo pendiente de cada rol."""
-    from .auth import solicitudes_pendientes
+    from .auth import solicitudes_pendientes, usuarios_sin_planta
     from .cierre import ordenes_pendientes
     n = {}
     if puede("d2_crear"):
         n["d1_abiertas"] = len(d1_abiertas())
     if puede("d2_movimientos"):
-        n["por_mover"] = D2OrdenProduccion.query.filter(
+        n["por_mover"] = filtrar_planta(D2OrdenProduccion.query, D2OrdenProduccion).filter(
             D2OrdenProduccion.estado.in_(["Recolectada", "Ingresó a planta"])).count()
     if puede("d3_crear"):
-        n["d3"] = D2OrdenProduccion.query.filter(
+        n["d3"] = filtrar_planta(D2OrdenProduccion.query, D2OrdenProduccion).filter(
             D2OrdenProduccion.estado == "Ingresó a producción",
             D2OrdenProduccion.tipo_servicio.in_(SERVICIOS_CON_BANDA)).count()
     for tipo in ("d4", "d5", "d6"):
@@ -105,6 +106,7 @@ def inicio():
             n[tipo] = len(ordenes_pendientes(tipo))
     if puede("usuarios"):
         n["claves"] = solicitudes_pendientes()
+        n["sin_planta"] = len(usuarios_sin_planta())
     return render_template("inicio.html", n=n)
 
 
@@ -121,7 +123,8 @@ def api_sedes(cliente_id):
 def d1_abiertas():
     """Órdenes de reencauche que todavía no tienen orden de producción."""
     con_op = D2OrdenProduccion.query.with_entities(D2OrdenProduccion.d1_id).distinct()
-    q = D1OrdenReencauche.query.filter(D1OrdenReencauche.id.notin_(con_op))
+    q = filtrar_planta(D1OrdenReencauche.query, D1OrdenReencauche) \
+        .filter(D1OrdenReencauche.id.notin_(con_op))
     if es_cliente():
         q = q.filter_by(cliente_id=current_user.cliente_id)
     return q.order_by(D1OrdenReencauche.id).all()
@@ -134,7 +137,8 @@ def d1_lista():
     b = Busqueda()
     resultados = []
     if b.activa:
-        q = b.cliente_de(D1OrdenReencauche.query, D1OrdenReencauche.cliente_id)
+        q = b.cliente_de(filtrar_planta(D1OrdenReencauche.query, D1OrdenReencauche),
+                         D1OrdenReencauche.cliente_id)
         q = b.fechas(q, D1OrdenReencauche.fecha)
         if b.texto:
             n = b.numero("OR")
@@ -166,6 +170,9 @@ def d1_nueva():
         sede = request.form.get("sede", "").strip()
         if sede and cliente and sede not in cliente.nombres_sedes:
             errores.append("La sede no corresponde al cliente.")
+        planta = request.form.get("planta", "").strip()
+        if planta not in PLANTAS:
+            errores.append("Seleccione la planta.")
         items = []
         for i, f in enumerate(filas("item", ["rin", "cantidad"]), 1):
             try:
@@ -183,7 +190,7 @@ def d1_nueva():
                 flash(e, "error")
         else:
             o = D1OrdenReencauche(rtc=current_user, cliente=cliente, sede=sede or None,
-                                  llantas_por_rin=items,
+                                  planta=planta, llantas_por_rin=items,
                                   cantidad_llantas=sum(i["cantidad"] for i in items),
                                   observaciones=request.form.get("observaciones", "").strip() or None)
             db.session.add(o)
@@ -191,7 +198,7 @@ def d1_nueva():
             flash(f"Orden de reencauche {o.consecutivo} creada.", "ok")
             return redirect(url_for("ordenes.d1_detalle", oid=o.id))
     return render_template("d1/form.html", clientes=[] if es_cliente() else clientes_activos(),
-                           rines=lista_rines)
+                           rines=lista_rines, plantas=PLANTAS)
 
 
 @bp.route("/d1/<int:oid>")
@@ -200,11 +207,40 @@ def d1_nueva():
 def d1_detalle(oid):
     o = db.get_or_404(D1OrdenReencauche, oid)
     verificar_cliente(o.cliente_id)
+    verificar_planta(o)
     if request.args.get("formato"):
         return descargar_documento(filas_documento(o, "llantas_por_rin"), o.consecutivo)
     ops = sorted({n for (n,) in db.session.query(D2OrdenProduccion.numero_op)
                   .filter_by(d1_id=o.id).distinct()})
-    return render_template("d1/detalle.html", o=o, ops=ops)
+    return render_template("d1/detalle.html", o=o, ops=ops, plantas=PLANTAS,
+                           planta_editable=puede("d1_planta") and not _en_proceso(o))
+
+
+def _en_proceso(d1):
+    """Alguna llanta de la orden ya llegó a la planta."""
+    return D2OrdenProduccion.query.filter(
+        D2OrdenProduccion.d1_id == d1.id,
+        D2OrdenProduccion.estado.notin_(["Recolectada", RECHAZO_OBVIO])).count() > 0
+
+
+@bp.route("/d1/<int:oid>/planta", methods=["POST"])
+@login_required
+@requiere("d1_planta")
+def d1_planta(oid):
+    """Asigna o corrige la planta, también en sus órdenes de producción, mientras ninguna
+    llanta haya ingresado a planta."""
+    o = db.get_or_404(D1OrdenReencauche, oid)
+    planta = request.form.get("planta", "").strip()
+    if planta not in PLANTAS:
+        flash("Seleccione la planta.", "error")
+    elif _en_proceso(o):
+        flash("No se puede cambiar la planta: ya hay llantas de esta orden en planta.", "error")
+    else:
+        o.planta = planta
+        D2OrdenProduccion.query.filter_by(d1_id=o.id).update({"planta": planta})
+        db.session.commit()
+        flash(f"Planta de {o.consecutivo}: {planta}.", "ok")
+    return redirect(url_for("ordenes.d1_detalle", oid=oid))
 
 
 # ---------------------------------------------------------------- D2 Orden de producción
@@ -236,6 +272,8 @@ def cargar_op(numero_op):
     if not filas_d2:
         abort(404)
     verificar_cliente(filas_d2[0].cliente_id)
+    if limitado_a_planta() and filas_d2[0].planta != current_user.planta:
+        abort(403)
     return OrdenP(numero_op, filas_d2)
 
 
@@ -245,16 +283,23 @@ def _catalogos_d2():
                 con_banda=SERVICIOS_CON_BANDA)
 
 
-def _validar_d2(cliente, op_actual=None):
+def _planta_heredada(d1, op=None):
+    """La planta de la orden de producción sale de la D1 (None: orden anterior sin planta)."""
+    return op.cab.planta if op else d1.planta
+
+
+def _validar_d2(d1, op_actual=None):
     """Valida el formulario. Devuelve (errores, cabecera, llantas, rechazos)."""
+    cliente = d1.cliente
     f = request.form
     errores = []
-    cab = {"sede": f.get("sede", "").strip(), "planta": f.get("planta", "").strip(),
+    cab = {"sede": f.get("sede", "").strip(),
+           "planta": _planta_heredada(d1, op_actual) or f.get("planta", "").strip(),
            "distribuidor": f.get("distribuidor", "").strip() or None,
            "observaciones": f.get("observaciones", "").strip() or None}
     if cab["sede"] not in cliente.nombres_sedes:
         errores.append("Seleccione la sede / patio del cliente.")
-    if cab["planta"] not in PLANTAS:
+    if not _planta_heredada(d1, op_actual) and cab["planta"] not in PLANTAS:
         errores.append("Seleccione la planta.")
 
     claves = {v: k for k, v in SERVICIOS.items()}
@@ -374,7 +419,7 @@ def _valores_form(op=None):
 
 def ops_por_mover():
     """Órdenes con llantas por ingresar a planta o por entregar a producción."""
-    filas_d2 = D2OrdenProduccion.query.filter(
+    filas_d2 = filtrar_planta(D2OrdenProduccion.query, D2OrdenProduccion).filter(
         D2OrdenProduccion.estado.in_(["Recolectada", "Ingresó a planta"])) \
         .order_by(D2OrdenProduccion.numero_op).all()
     grupos = {}
@@ -391,7 +436,8 @@ def d2_lista():
     b = Busqueda()
     resultados = []
     if b.activa:
-        q = b.cliente_de(D2OrdenProduccion.query, D2OrdenProduccion.cliente_id)
+        q = b.cliente_de(filtrar_planta(D2OrdenProduccion.query, D2OrdenProduccion),
+                         D2OrdenProduccion.cliente_id)
         q = b.fechas(q, D2OrdenProduccion.fecha)
         if b.banda:
             q = q.filter(D2OrdenProduccion.banda_id == b.banda)
@@ -420,12 +466,14 @@ def d2_nueva():
     if not d1_id:  # se elige la orden de reencauche desde la cola de pendientes
         return redirect(url_for("ordenes.d2_lista"))
     d1 = db.get_or_404(D1OrdenReencauche, d1_id)
+    verificar_planta(d1)
     if request.method == "POST":
-        errores, cab, llantas, rechazos = _validar_d2(d1.cliente)
+        errores, cab, llantas, rechazos = _validar_d2(d1)
         if errores:
             for e in errores:
                 flash(e, "error")
         else:
+            d1.planta = cab["planta"]
             numero = (db.session.query(func.max(D2OrdenProduccion.numero_op)).scalar() or 0) + 1
             comun = dict(numero_op=numero, d1_id=d1.id, cliente_id=d1.cliente_id,
                          operador_id=current_user.id, fecha=ahora(), **cab)
@@ -439,6 +487,7 @@ def d2_nueva():
     if not d1.cliente.nombres_sedes:
         flash("El cliente no tiene sedes: agréguelas en Clientes antes de crear la orden.", "error")
     return render_template("d2/form.html", d1=d1, cliente=d1.cliente, op=None, nueva=True,
+                           planta_fija=_planta_heredada(d1),
                            **_valores_form(), **_catalogos_d2())
 
 
@@ -448,7 +497,7 @@ def d2_nueva():
 def d2_editar(numero):
     op = cargar_op(numero)
     if request.method == "POST":
-        errores, cab, llantas, rechazos = _validar_d2(op.cab.cliente, op)
+        errores, cab, llantas, rechazos = _validar_d2(op.cab.d1, op)
         if errores:
             for e in errores:
                 flash(e, "error")
@@ -477,7 +526,7 @@ def d2_editar(numero):
             flash("Orden de producción actualizada.", "ok")
             return redirect(url_for("ordenes.d2_detalle", numero=numero))
     return render_template("d2/form.html", d1=op.cab.d1, cliente=op.cab.cliente, op=op,
-                           nueva=False, **_valores_form(op), **_catalogos_d2())
+                           nueva=False, planta_fija=op.cab.planta, **_valores_form(op), **_catalogos_d2())
 
 
 @bp.route("/d2/<int:numero>")
@@ -552,4 +601,4 @@ def muy_grande(_e):
 
 @bp.app_context_processor
 def ctx():
-    return {"puede": puede}
+    return {"puede": puede, "limitado_a_planta": limitado_a_planta}

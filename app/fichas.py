@@ -10,7 +10,7 @@ from .exportar import descargar_documento, exportar, filas_tabla
 from .models import (SERVICIOS_CON_BANDA, CatalogoMateriales, CatalogoReencauche,
                      D2OrdenProduccion, D3FichaTrabajo, ahora)
 from .ordenes import codigos_fvu, filas
-from .permisos import requiere
+from .permisos import filtrar_planta, requiere, verificar_planta
 
 bp = Blueprint("fichas", __name__, url_prefix="/d3")
 
@@ -150,7 +150,8 @@ def lista():
     b = Busqueda()
     resultados = []
     if b.activa:
-        q = b.cliente_de(D3FichaTrabajo.query, D3FichaTrabajo.cliente_id)
+        q = b.cliente_de(filtrar_planta(D3FichaTrabajo.query, D3FichaTrabajo),
+                         D3FichaTrabajo.cliente_id)
         q = b.fechas(q, D3FichaTrabajo.fecha_finalizacion)
         if b.banda:
             q = q.filter(D3FichaTrabajo.banda_id == b.banda)
@@ -165,7 +166,7 @@ def lista():
         resultados = q.order_by(D3FichaTrabajo.id.desc()).limit(LIMITE).all()
         if request.args.get("formato") in ("csv", "xlsx"):
             return exportar(filas_tabla(resultados), "d3_ficha_trabajo", request.args["formato"])
-    pendientes = D2OrdenProduccion.query.filter(
+    pendientes = filtrar_planta(D2OrdenProduccion.query, D2OrdenProduccion).filter(
         D2OrdenProduccion.estado == "Ingresó a producción",
         D2OrdenProduccion.tipo_servicio.in_(SERVICIOS_CON_BANDA)) \
         .order_by(D2OrdenProduccion.fecha_ingreso_produccion).all()
@@ -178,6 +179,7 @@ def lista():
 @requiere("d3_crear")
 def nueva(d2_id):
     llanta = db.get_or_404(D2OrdenProduccion, d2_id)
+    verificar_planta(llanta)
     if llanta.d3:
         return redirect(url_for("fichas.detalle", fid=llanta.d3.id))
     if llanta.estado != "Ingresó a producción" or llanta.tipo_servicio not in SERVICIOS_CON_BANDA:
@@ -207,6 +209,7 @@ def nueva(d2_id):
 @requiere("d3_editar")
 def editar(fid):
     ficha = db.get_or_404(D3FichaTrabajo, fid)
+    verificar_planta(ficha)
     llanta = ficha.d2
     if llanta.estado not in RESULTADOS:
         flash("La llanta ya avanzó a facturación o entrega; la ficha no se puede modificar.", "error")
@@ -230,6 +233,7 @@ def editar(fid):
 @requiere("d3_ver")
 def detalle(fid):
     ficha = db.get_or_404(D3FichaTrabajo, fid)
+    verificar_planta(ficha)
     if request.args.get("formato"):
         return descargar_documento(filas_tabla([ficha]), ficha.consecutivo)
     return render_template("d3/detalle.html", ficha=ficha, ll=ficha.d2, materias=MATERIAS_KG)

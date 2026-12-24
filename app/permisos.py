@@ -4,6 +4,8 @@ from functools import wraps
 from flask import abort
 from flask_login import current_user
 
+from .models import ROLES_PLANTA, D2OrdenProduccion
+
 PERMISOS = {
     "usuarios": {"admin"},
     "catalogos": {"admin"},
@@ -14,6 +16,7 @@ PERMISOS = {
     "d1_ver": {"admin", "rtc", "cliente", "coordinador_logistico", "operador_logistico"},
     "d2_crear": {"admin", "operador_logistico", "coordinador_logistico"},
     "d2_editar": {"admin", "coordinador_logistico"},
+    "d1_planta": {"admin", "coordinador_logistico"},  # asignar o corregir la planta de una D1
     "d2_movimientos": {"admin", "operador_logistico", "coordinador_logistico"},
     "d3_crear": {"admin", "supervisor_planta"},
     "d3_editar": {"admin", "supervisor_planta"},
@@ -47,3 +50,31 @@ def requiere(accion):
             return f(*args, **kwargs)
         return envoltura
     return deco
+
+
+# ---------------------------------------------------------------- documentos por planta
+
+def limitado_a_planta():
+    """El usuario trabaja en una sola planta y solo ve los documentos de ella."""
+    return current_user.is_authenticated and current_user.rol in ROLES_PLANTA
+
+
+def filtrar_planta(q, modelo):
+    """Limita una consulta a la planta del usuario. Sin planta asignada no ve ningún documento.
+    D1 y D2 guardan la planta; D3 a D6 la toman de su orden de producción."""
+    if not limitado_a_planta():
+        return q
+    planta = current_user.planta or ""
+    if hasattr(modelo, "planta"):
+        return q.filter(modelo.planta == planta)
+    ordenes = D2OrdenProduccion.query.with_entities(D2OrdenProduccion.numero_op) \
+        .filter(D2OrdenProduccion.planta == planta)
+    return q.filter(modelo.numero_op.in_(ordenes))
+
+
+def verificar_planta(doc):
+    """Error 403 si el documento (D1 a D6) es de otra planta."""
+    modelo = type(doc)
+    if limitado_a_planta() and not filtrar_planta(modelo.query.filter(modelo.id == doc.id),
+                                                  modelo).count():
+        abort(403)

@@ -12,8 +12,18 @@
   <dt>Creada por</dt><dd>{{ o.rtc.nombre }} ({{ o.rtc.rol_nombre }})</dd>
   <dt>Cliente</dt><dd>{{ o.cliente }}</dd>
   <dt>Sede</dt><dd>{{ o.sede or '—' }}</dd>
+  <dt>Planta</dt><dd>{{ o.planta or 'Sin asignar' }}</dd>
   <dt>Observaciones</dt><dd>{{ o.observaciones or '—' }}</dd>
 </dl>
+{% if planta_editable %}
+<form method="post" action="{{ url_for('ordenes.d1_planta', oid=o.id) }}" class="filtros no-print">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>{{ 'Cambiar la planta' if o.planta else 'Asignar la planta' }}
+    <select name="planta" required><option value="">—</option>
+      {% for p in plantas %}<option {% if o.planta == p %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+  <div class="botones-filtro"><button class="sec">Guardar planta</button></div>
+</form>
+{% endif %}
 <table>
   <tr><th>Rin</th><th>Cantidad</th></tr>
   {% for it in o.llantas_por_rin %}<tr><td>{{ it.rin }}</td><td>{{ it.cantidad }}</td></tr>{% endfor %}
