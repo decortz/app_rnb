@@ -16,11 +16,11 @@
   <dt>Serie</dt><dd>{{ ficha.serie }}</dd>
   <dt>Marca / medida / rin</dt><dd>{{ ficha.marca }} · {{ ficha.medida }} · {{ ficha.rin }}</dd>
   <dt>Banda solicitada</dt><dd>{{ ficha.banda_solicitada }}</dd>
-  <dt>Código producto terminado</dt><dd>{{ ficha.codigo_producto }}</dd>
+  <dt>Código producto terminado</dt><dd>{{ ficha.codigo_producto or '—' }}{% if ficha.producto_diseno %} · {{ ficha.producto_marca or '' }} {{ ficha.producto_diseno }}{% endif %}{% if ficha.producto_diseno and ll.diseno_solicitado and (ficha.producto_diseno, ficha.producto_marca) != (ll.diseno_solicitado, ll.marca_solicitada) %} <b>(distinto al solicitado)</b>{% endif %}</dd>
   <dt>Diseño original</dt><dd>{{ ficha.diseno_original or '—' }}</dd>
   <dt>DOT</dt><dd>{{ ficha.dot }}</dd>
   <dt>Serial interno</dt><dd>{{ ficha.serial }}</dd>
-  <dt>Banda aplicada</dt><dd>{{ ficha.banda_codigo or '—' }}{% if ficha.banda_id and ficha.banda_id != ll.banda_id %} <b>(distinta a la solicitada)</b>{% endif %}</dd>
+  <dt>Banda aplicada</dt><dd>{{ ficha.banda_codigo or 'Sin banda' }}{% if ficha.banda_diseno %} · {{ ficha.banda_diseno }}{% endif %}</dd>
   <dt>Ancho / peso / lote</dt><dd>{{ ficha.ancho_banda or '—' }} · {{ ficha.peso_banda or '—' }} kg · {{ ficha.lote_banda or '—' }}</dd>
   <dt>Inicio de producción</dt><dd>{{ ficha.fecha_inicio.strftime('%Y-%m-%d %H:%M') if ficha.fecha_inicio else '—' }}</dd>
   <dt>Finalización</dt><dd>{{ ficha.fecha_finalizacion.strftime('%Y-%m-%d %H:%M') }}</dd>
@@ -30,6 +30,7 @@
 <h2>Consumos</h2>
 <table>
   <tr><th>Materia prima</th><th>kg</th></tr>
+  <tr><td>Banda</td><td>{{ ficha.peso_banda if ficha.peso_banda is not none else '—' }}</td></tr>
   {% for campo, nombre in materias %}<tr><td>{{ nombre }}</td><td>{{ ficha[campo] if ficha[campo] is not none else '—' }}</td></tr>{% endfor %}
 </table>
 <table>

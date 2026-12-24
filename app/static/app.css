@@ -132,6 +132,8 @@ input:disabled, select:disabled { background: var(--gris-claro); color: var(--gr
 label.check input { display: inline-block; width: 20px; height: 20px; margin: 0; accent-color: var(--azul); }
 textarea { min-height: 80px; }
 .rejilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 18px; }
+.rejilla .completo { grid-column: 1 / -1; }
+.separado { margin-top: 1.8rem; }
 
 button, .boton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 18px; margin: 4px 6px 4px 0; border: 2px solid transparent; border-radius: 8px; background: var(--azul); color: #fff; font: inherit; font-weight: 600; font-size: .98rem; cursor: pointer; text-decoration: none; transition: background .15s, transform .05s; }
 button:hover, .boton:hover { background: var(--azul-oscuro); color: #fff; }

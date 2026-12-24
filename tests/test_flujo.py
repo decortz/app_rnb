@@ -26,6 +26,12 @@ def app(tmp_path, monkeypatch):
     yield app
 
 
+# Producto PT-1 con la banda B-01
+BANDA = {"estado": "confirmada", "codigo_producto": "PT-1", "producto_diseno": "XDE",
+         "marca": "RECAMIC", "dimension": "295/80R22.5", "rin": "22.5", "tamano": "grande",
+         "codigo_banda": "B-01", "banda_diseno": "BR XDE 230", "ancho_banda": "230",
+         "peso_banda_kg": "8,5", "cojin_riven_kg": "1,35", "cordon_ralen_kg": "0,18",
+         "orbic_rimen_kg": "1,95", "cemento_renit_kg": "0,31"}
 DUITAMA = {"planta": "Duitama (Duitama)"}
 
 
@@ -84,8 +90,15 @@ def test_flujo_completo(app):
 
     # Catálogos estáticos
     crear(c, "llantas", marca="Michelin", diseno="XZE", dimension="295/80", rin="22.5")
-    crear(c, "reencauche", marca="Michelin", referencia="B-01", diseno="XDE", dimension="230",
-          rin="22.5")
+    for banda in (BANDA, {**BANDA, "codigo_banda": "B-02", "ancho_banda": "245", "peso_banda_kg": "9,1"},
+                  {**BANDA, "codigo_producto": "PT-9", "producto_diseno": "XZY", "codigo_banda": "B-09",
+                   "estado": "por_confirmar"},
+                  {**BANDA, "codigo_producto": "PT-3", "dimension": "11R22.5", "producto_diseno": "XZE"}):
+        crear(c, "reencauche", **banda)
+    r = c.post("/catalogos/reencauche/nuevo", data=BANDA)
+    assert "Ya existe" in r.get_data(as_text=True)
+    r = c.post("/catalogos/reencauche/nuevo", data={**BANDA, "codigo_banda": ""})
+    assert "Una combinación confirmada necesita codigo_banda" in r.get_data(as_text=True)
     crear(c, "fvu", codigo="r01", descripcion="Carcasa dañada", categoria="Carcasa")
     crear(c, "materiales", materia_prima="Parche", referencia="P-20", proveedor="Prov",
           marca="Rema", costo="1500,50", lote="L1")
@@ -121,14 +134,16 @@ def test_flujo_completo(app):
             "servicio": ["Reencauche", "PAT"], "cant_reencauche": "2", "cant_pat": "1",
             "ll_tipo[]": ["Reencauche", "Reencauche", "PAT"], "ll_serie[]": ["a100", "A200", "p1"],
             "ll_marca[]": ["Michelin"] * 3, "ll_medida[]": ["295/80"] * 3,
-            "ll_diseno[]": ["XZE"] * 3, "ll_rin[]": ["22.5"] * 3, "ll_banda[]": ["1", "1", ""],
+            "ll_diseno[]": ["XZE"] * 3, "ll_rin[]": ["22.5"] * 3, "ll_banda[]": ["RECAMIC|XDE"] * 2 + [""],
             "rz_serie[]": ["x9"], "rz_codigo[]": ["R01"], "rz_obs[]": ["Corte"],
             "firma_nombre": "Juan", "firma_data": PNG}
     for malo, texto in [({"cant_reencauche": "3"}, "indicó 3"),
                         ({"ll_serie[]": ["A1", "a1", "P1"]}, "repetida"),
                         ({"ll_medida[]": ["11R22.5"] * 3}, "marca y medida"),
                         ({"ll_diseno[]": ["", "XZE", "XZE"]}, "diseño original"),
-                        ({"ll_banda[]": ["", "1", ""]}, "elija una banda"),
+                        ({"ll_banda[]": ["", "RECAMIC|XDE", ""]}, "elija una banda"),
+                        ({"ll_banda[]": ["RECAMIC|XZE", "RECAMIC|XDE", ""]}, "elija una banda"),  # otra medida
+                        ({"ll_banda[]": ["RECAMIC|XZY", "RECAMIC|XDE", ""]}, "elija una banda"),
                         ({"firma_data": "", "foto": (io.BytesIO(b""), "")}, "firma")]:
         r = c.post("/d2/nueva?d1=1", data={**base, **malo})
         assert texto in r.get_data(as_text=True), texto
@@ -140,7 +155,7 @@ def test_flujo_completo(app):
         from app.models import D2OrdenProduccion
         assert {x.planta for x in D2OrdenProduccion.query} == {"Duitama (Duitama)"}
         pat = D2OrdenProduccion.query.filter_by(serie="P1").one()
-        assert (pat.tipo_servicio, pat.banda_id, pat.banda_solicitada, pat.diseno_original) == \
+        assert (pat.tipo_servicio, pat.diseno_solicitado, pat.banda_solicitada, pat.diseno_original) == \
             ("PAT", None, None, "XZE")
 
     # Estado de llantas: recién recogidas
@@ -169,12 +184,21 @@ def test_flujo_completo(app):
     # D3 por el supervisor: una finalizada y una rechazada
     entrar(c, "sup@t.com")
     assert "A100" in c.get("/d3/").get_data(as_text=True)
-    ficha = {"codigo_producto": "pt-1", "dot": "1234", "serial": "s1",
-             "banda_id": "1", "peso_banda": "8,5", "caucho_kg": "1.2", "resultado": "Finalizada",
+    ficha = {"codigo_producto": "PT-1", "dot": "1234", "serial": "s1",
+             "codigo_banda": "B-01", "peso_banda": "99", "cojin_riven_kg": "99",  # se ignoran
+             "resultado": "Finalizada",
              "pa_referencia[]": ["P-20"], "pa_cantidad[]": ["2"]}
     assert "P1" not in c.get("/d3/").get_data(as_text=True)  # el PAT no lleva ficha
     r = c.post("/d3/nueva/1", data={**ficha, "resultado": ""})
     assert "estado final" in r.get_data(as_text=True)
+    html = c.get("/d3/nueva/1").get_data(as_text=True)
+    assert "B-02" in html and "B-09" not in html and "PT-3" not in html  # confirmadas y de su medida
+    for malo, texto in [({"codigo_banda": ""}, "Elija el producto terminado"),
+                        ({"codigo_banda": "B-09"}, "no se puede aplicar"),
+                        ({"codigo_producto": "PT-3"}, "no se puede aplicar"),
+                        ({"resultado": "Rechazada", "codigo_fvu": "R01", "con_banda": "1",
+                          "codigo_banda": ""}, "Elija el producto terminado")]:
+        assert texto in c.post("/d3/nueva/1", data={**ficha, **malo}).get_data(as_text=True), malo
     r = c.post("/d3/nueva/1", data=ficha, follow_redirects=True)
     assert "FT-00001" in r.get_data(as_text=True)
     r = c.post("/d3/nueva/2", data={**ficha, "resultado": "Rechazada", "codigo_fvu": "R01"},
@@ -184,9 +208,26 @@ def test_flujo_completo(app):
         from app.models import D3FichaTrabajo
         from app import db
         f1 = db.session.get(D3FichaTrabajo, 1)
+        assert [float(x) for x in (f1.peso_banda, f1.cojin_riven_kg, f1.cordon_ralen_kg,
+                                   f1.orbic_rimen_kg, f1.cemento_renit_kg)] == [8.5, 1.35, 0.18, 1.95, 0.31]
+        assert (f1.producto_marca, f1.producto_diseno, f1.ancho_banda) == ("RECAMIC", "XDE", "230")
+        # Rechazada sin banda: queda el producto solicitado, pero no gasta materia prima
+        f2 = db.session.get(D3FichaTrabajo, 2)
+        assert (f2.codigo_producto, f2.banda_codigo, f2.peso_banda, f2.cojin_riven_kg) == \
+            ("PT-1", None, None, None)
         assert (f1.serie, f1.banda_codigo, f1.diseno_original, f1.parches) == \
             ("A100", "B-01", "XZE", [{"referencia": "P-20", "cantidad": 2}])
     assert etapa(c, serial="s1") == {"A100": "Finalizada", "A200": "Rechazada"}
+    # Si el catálogo cambia, corregir la ficha no cambia lo que ya se gastó
+    with app.app_context():
+        from app.models import CatalogoReencauche
+        CatalogoReencauche.query.filter_by(codigo_banda="B-01").update({"peso_banda_kg": 20,
+                                                                        "estado": "retirada"})
+        db.session.commit()
+    c.post("/d3/1/editar", data={**ficha, "dot": "5678"})
+    with app.app_context():
+        f1 = db.session.get(D3FichaTrabajo, 1)
+        assert (f1.dot, float(f1.peso_banda), f1.banda_codigo) == ("5678", 8.5, "B-01")
 
     # D4 factura y D5 rechazo por el auxiliar administrativo
     entrar(c, "aux@t.com")
@@ -224,10 +265,12 @@ def test_flujo_completo(app):
                 "cliente_nit": "900123", "orden_reencauche": "OR-00001", "or_llantas_por_rin": "3 x 22.5",
                 "orden_produccion": "OP-00001", "planta": "Duitama (Duitama)", "serie": "A100",
                 "marca_carcasa": "Michelin", "ficha_trabajo": "FT-00001", "codigo_producto": "PT-1",
-                "dot": "1234", "resultado": "Finalizada", "remision": "RM-00001", "recibido_por": "Ana",
-                "banda_codigo": "B-01", "banda_diseno": "XDE", "banda_ancho": "230", "goma_kg": "",
+                "dot": "5678", "resultado": "Finalizada", "remision": "RM-00001", "recibido_por": "Ana",
+                "banda_codigo": "B-01", "banda_diseno": "BR XDE 230", "producto_diseno": "XDE",
+                "banda_ancho": "230",
                 "parche_P-20": "2"}
     assert {k: fila[k] for k in esperado} == esperado
+    assert float(fila["cojin_riven_kg"].replace(",", ".")) == 1.35
     assert float(fila["banda_kg"].replace(",", ".")) == 8.5 and "." not in fila["banda_kg"]
     rechazo, = leer_csv(c.get("/d5/1?formato=csv"))
     assert (rechazo["tipo_documento"], rechazo["codigo_fvu"], rechazo["descripcion_fvu"],
@@ -254,8 +297,11 @@ def test_flujo_completo(app):
     assert "A100" in r.get_data(as_text=True)
     r = c.get("/d4/?cliente=1&formato=csv")
     assert r.status_code == 200 and "FE-10" in r.get_data(as_text=True)
-    assert "FT-00001" in c.get("/d3/?banda=1").get_data(as_text=True)
+    assert "FT-00001" in c.get("/d3/?banda=XDE").get_data(as_text=True)
     assert "RM-00001" in c.get(f"/d6/?desde={hoy}&hasta={hoy}").get_data(as_text=True)
+    assert "FT-00001" not in c.get("/d3/?banda=XZE").get_data(as_text=True)
+    assert "FA-00001" in c.get("/d4/?banda=XDE").get_data(as_text=True)
+    assert "A100" in c.get("/d2?banda=XDE").get_data(as_text=True)
     for url in ["/d1", "/d2", "/d3/", "/d4/", "/d5/", "/d6/", "/d1?texto=OR-1", "/d2?formato=xlsx",
                 "/d2/1", "/d1/1", "/d3/1", "/estado/", "/d4/1", "/d5/1", "/d6/1", "/catalogos/", "/usuarios", "/"]:
         assert c.get(url).status_code == 200, url
@@ -359,6 +405,23 @@ def subir(c, catalogo, texto):
                   content_type="multipart/form-data", follow_redirects=True).get_data(as_text=True)
 
 
+def csv_bandas(*filas):
+    """Las 8 primeras columnas de cada fila; las demás van vacías."""
+    from app.catalogos import CATALOGOS
+    columnas = list(CATALOGOS["reencauche"][2])
+    return "\n".join([";".join(columnas)] + [f + ";" * (len(columnas) - 8) for f in filas]) + "\n"
+
+
+def test_clave_medida():
+    from app.reencauche import clave_medida
+    for medida, rin, clave in [("295/80", "22.5", "295/80R22.5"), ("295/80R22.5", "22.5", "295/80R22.5"),
+                               ("295/80 R 22,5", "22.5", "295/80R22.5"), ("12", "22.5", "12R22.5"),
+                               ("12.00-20", "20", "12R20"), ("1200", "20", "12R20"),
+                               ("9.5R17.5", "17.5", "9.5R17.5"), ("11R22.5", None, "11R22.5"),
+                               ("abc", "22.5", None), (None, None, None)]:
+        assert clave_medida(medida, rin) == clave, medida
+
+
 def test_subir_catalogos_csv(app):
     c = app.test_client()
     entrar(c)
@@ -391,7 +454,12 @@ def test_subir_catalogos_csv(app):
         c.post("/usuarios/nuevo", data={"nombre": rol, "email": email, "rol": rol,
                                         "password": "clave12345", "activo": "on"})
     entrar(c, "inv@t.com")
-    assert "1 nuevo(s)" in subir(c, "reencauche", "marca;referencia;diseno;dimension;rin\nM;B1;XDE;230;22.5\n")
+    assert "1 nuevo(s)" in subir(c, "reencauche", csv_bandas("confirmada;P1;XDE;M;295/80R22.5;22.5;;B1"))
+    html = subir(c, "reencauche", csv_bandas("confirmada;P1;XDE;M;295/80R22.5;22.5;;B1",
+                                             "sin_banda;P2;XZE;M;11R22.5;22.5;;"))
+    assert "1 nuevo(s)" in html and "1 actualizado(s)" in html
+    html = subir(c, "reencauche", csv_bandas("otro;P3;;;;;;B1", "confirmada;P4;XDE;M;;22.5;;B1"))
+    assert "Fila 2: 'estado' debe ser" in html.replace("&#39;", "'") and "Fila 3: una combinación" in html
     assert c.post("/datos/subir", data={"catalogo": "clientes"}).status_code == 403
     # También edita llantas y bandas una por una; FVU y clientes siguen siendo del administrador
     crear(c, "llantas", marca="Bridgestone", diseno="R268", dimension="295/80", rin="22.5")

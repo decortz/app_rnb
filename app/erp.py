@@ -8,8 +8,7 @@ las listas de este archivo; la materia prima está aparte, en MATERIA_PRIMA.
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
-from .models import (CatalogoFVU, CatalogoMateriales, CatalogoReencauche, D2OrdenProduccion,
-                     D4Factura, D6Remision)
+from .models import (CatalogoFVU, CatalogoMateriales, D2OrdenProduccion, D4Factura, D6Remision)
 
 # Separador decimal del CSV. Con coma, Excel en español no confunde 8,500 kg con 8500.
 DECIMAL_CSV = ","
@@ -18,11 +17,10 @@ DECIMAL_CSV = ","
 class Fila:
     """Documentos de una llanta. d1, d2, d3 y d6 pueden ser None."""
 
-    def __init__(self, doc, dato, d2, d6, fvu, bandas):
+    def __init__(self, doc, dato, d2, d6, fvu):
         self.doc, self.dato, self.d2, self.d6, self.fvu = doc, dato, d2, d6, fvu
         self.d1 = d2.d1 if d2 else None
         self.d3 = d2.d3 if d2 else None
-        self.banda = bandas.get(self.d3.banda_id) if self.d3 else None  # la aplicada, no la solicitada
         self.es_factura = isinstance(doc, D4Factura)
 
 
@@ -103,6 +101,8 @@ ORDEN_PRODUCCION = [
 FICHA_TRABAJO = [
     ("ficha_trabajo", _de("d3", "consecutivo")),
     ("codigo_producto", _de("d3", "codigo_producto")),
+    ("producto_diseno", _de("d3", "producto_diseno")),
+    ("producto_marca", _de("d3", "producto_marca")),
     ("dot", _de("d3", "dot")),
     ("serial", _de("d3", "serial")),
     ("resultado", _de("d3", "resultado")),
@@ -124,18 +124,17 @@ REMISION = [
     ("remision_firma_archivo", _de("d6", "firma_url")),
     ("remision_foto_archivo", _de("d6", "foto_url")),
 ]
-# Lo que guarda hoy la ficha de trabajo. Se ajusta aquí cuando llegue la base de recetas.
+# Consumo por llanta: la banda aplicada y la receta de catalogo_reencauche
 MATERIA_PRIMA = [
     ("banda_codigo", _de("d3", "banda_codigo")),
-    ("banda_marca", _de("banda", "marca")),
-    ("banda_diseno", _de("banda", "diseno")),
+    ("banda_diseno", _de("d3", "banda_diseno")),
     ("banda_ancho", _de("d3", "ancho_banda")),
     ("banda_lote", _de("d3", "lote_banda")),
     ("banda_kg", _de("d3", "peso_banda")),
-    ("caucho_kg", _de("d3", "caucho_kg")),
-    ("goma_kg", _de("d3", "goma_kg")),
-    ("cemento_kg", _de("d3", "cemento_kg")),
-    ("disolvente_kg", _de("d3", "disolvente_kg")),
+    ("cojin_riven_kg", _de("d3", "cojin_riven_kg")),
+    ("cordon_ralen_kg", _de("d3", "cordon_ralen_kg")),
+    ("orbic_rimen_kg", _de("d3", "orbic_rimen_kg")),
+    ("cemento_renit_kg", _de("d3", "cemento_renit_kg")),
 ]
 COLUMNAS = (DOCUMENTO + ORDEN_REENCAUCHE + ORDEN_PRODUCCION + FICHA_TRABAJO + REMISION
             + MATERIA_PRIMA)
@@ -170,9 +169,7 @@ def filas_erp(documentos, formato="csv"):
     d6 = {ll["d2_id"]: r for r in D6Remision.query.filter(D6Remision.numero_op.in_(ordenes))
           for ll in r.llantas or []}
     fvu = {c.codigo: c.descripcion for c in CatalogoFVU.query}
-    aplicadas = {x.d3.banda_id for x in d2.values() if x.d3}
-    bandas = {b.id: b for b in CatalogoReencauche.query.filter(CatalogoReencauche.id.in_(aplicadas))}
-    filas = [Fila(d, ll, d2.get(ll["d2_id"]), d6.get(ll["d2_id"]), fvu, bandas)
+    filas = [Fila(d, ll, d2.get(ll["d2_id"]), d6.get(ll["d2_id"]), fvu)
              for d in documentos for ll in d.llantas or []]
     parches = _referencias_parches(filas)
     resultado = []

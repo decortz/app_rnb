@@ -19,33 +19,39 @@
     <dt>Servicio</dt><dd>{{ llanta.tipo_servicio }}</dd>
     <dt>Marca / medida / rin</dt><dd>{{ llanta.marca }} · {{ llanta.medida }} · {{ llanta.rin }}</dd>
     <dt>Diseño original</dt><dd>{{ llanta.diseno_original or '—' }}</dd>
-    <dt>Banda solicitada</dt><dd>{{ llanta.banda_solicitada }}</dd>
+    <dt>Banda solicitada</dt><dd>{{ llanta.banda_solicitada or '—' }}</dd>
     <dt>Inicio de producción</dt><dd>{{ llanta.fecha_ingreso_produccion.strftime('%Y-%m-%d %H:%M') if llanta.fecha_ingreso_produccion else '—' }}</dd>
   </dl>
 
   <h2>Identificación de la llanta</h2>
   <div class="rejilla">
-    <label>Código de producto terminado solicitado *<input name="codigo_producto" value="{{ v.codigo_producto }}" required autocapitalize="characters"></label>
     <label>DOT *<input name="dot" value="{{ v.dot }}" required autocapitalize="characters"></label>
     <label>Serial interno (consecutivo de industria) *<input name="serial" value="{{ v.serial }}" required autocapitalize="characters"></label>
   </div>
 
-  <h2>Banda</h2>
+  <h2>Producto terminado y banda</h2>
+  <p class="sub">Elija primero lo que prefiera: cada lista muestra solo lo que combina con lo demás.</p>
+  {% if not opciones %}<div class="aviso error">El catálogo de reencauche no tiene bandas confirmadas para rin {{ llanta.rin }}. Pida a Costos e inventarios que las agregue.</div>
+  {% elif not medida_exacta %}<div class="aviso alerta">La medida {{ llanta.medida }} rin {{ llanta.rin }} no está en el catálogo de reencauche: se muestran todas las de rin {{ llanta.rin }}. Revise la dimensión del producto antes de elegir.</div>{% endif %}
   <div class="rejilla">
-    <label>Banda aplicada (rin {{ llanta.rin }})
-      <select name="banda_id" id="banda_id"><option value="">—</option>
-        {% for b in bandas %}<option value="{{ b.id }}" data-ancho="{{ b.dimension or '' }}" {% if v.banda_id == b.id|string %}selected{% endif %}>{{ b }}</option>{% endfor %}
-      </select></label>
-    <label>Ancho de la banda<input id="ancho" disabled></label>
-    <label>Peso de la banda (kg)<input name="peso_banda" value="{{ v.peso_banda }}" inputmode="decimal"></label>
+    <label>Marca<select id="f-marca"></select></label>
+    <label>Diseño (producto terminado)<select name="codigo_producto" id="f-producto"></select></label>
+    <label>Ancho de banda<select id="f-ancho"></select></label>
+    <label class="completo">Banda (materia prima)<select name="codigo_banda" id="f-banda"></select></label>
+  </div>
+  <button type="button" class="sec" id="limpiar-banda">Limpiar selección</button>
+  <p class="aviso alerta" id="aviso-banda" hidden>El diseño elegido es distinto al solicitado en la orden de producción: {{ llanta.banda_solicitada }}.</p>
+
+  <div id="materia-prima" class="separado">
+  <h2>Materia prima 🔒</h2>
+  <p class="sub">Se calcula sola con la receta del producto y el peso de la banda. No se puede modificar.</p>
+  <div class="rejilla receta">
+    <label>Banda (kg)<input data-receta="peso_banda" disabled></label>
+    {% for campo, nombre in materias %}<label>{{ nombre }} (kg)<input data-receta="{{ campo }}" disabled></label>{% endfor %}
     <label>Lote de la banda<input name="lote_banda" value="{{ v.lote_banda }}" autocapitalize="characters"></label>
   </div>
-  <p class="sub" id="aviso-banda" hidden>La banda aplicada es distinta a la solicitada en la orden de producción.</p>
-
-  <h2>Consumos (kg)</h2>
-  <div class="rejilla">
-    {% for campo, nombre in materias %}<label>{{ nombre }} (kg)<input name="{{ campo }}" value="{{ v[campo] }}" inputmode="decimal"></label>{% endfor %}
   </div>
+  <p class="aviso alerta" id="sin-banda" hidden>Rechazo sin banda: no se cuenta materia prima de banda ni de receta. Si alcanzó a llevar banda, márquelo en el resultado.</p>
   <h3>Parches</h3>
   <table class="filas" id="tabla-pa">
     <tr><th>Referencia</th><th>Cantidad</th><th></th></tr>
@@ -63,6 +69,7 @@
     {% endfor %}
   </div>
   <div id="datos-rechazo">
+    <label class="check"><input type="checkbox" name="con_banda" id="con_banda" value="1" {% if v.get('con_banda') %}checked{% endif %}> La llanta alcanzó a llevar banda (se cuenta la materia prima)</label>
     <label>Código FVU *
       <select name="codigo_fvu"><option value="">—</option>
         {% for c in codigos %}<option value="{{ c.codigo }}" {% if v.codigo_fvu == c.codigo %}selected{% endif %}>{{ c }}{% if c.categoria %} [{{ c.categoria }}]{% endif %}</option>{% endfor %}</select></label>
@@ -74,18 +81,19 @@
 {% endblock %}
 {% block scripts %}
 <script>
-  const banda = document.getElementById('banda_id'), solicitada = '{{ llanta.banda_id or '' }}';
-  function verBanda() {
-    const o = banda.selectedOptions[0];
-    document.getElementById('ancho').value = o && o.dataset.ancho ? o.dataset.ancho : '';
-    document.getElementById('aviso-banda').hidden = !banda.value || banda.value === solicitada;
-  }
+  combinarBandas({{ opciones|tojson }},
+    {{ {'marca': v.get('marca', ''), 'codigo_producto': v.get('codigo_producto', ''), 'codigo_banda': v.get('codigo_banda', '')}|tojson }},
+    {{ {'marca': llanta.marca_solicitada or '-', 'diseno': llanta.diseno_solicitado}|tojson }});
   function verResultado() {
     const r = document.querySelector('[name=resultado]:checked');
-    document.getElementById('datos-rechazo').style.display = r && r.value === 'Rechazada' ? '' : 'none';
+    const rechazo = !!r && r.value === 'Rechazada';
+    const sinBanda = rechazo && !document.getElementById('con_banda').checked;
+    document.getElementById('datos-rechazo').style.display = rechazo ? '' : 'none';
+    document.getElementById('materia-prima').hidden = sinBanda;
+    document.getElementById('sin-banda').hidden = !sinBanda;
   }
-  banda.addEventListener('change', verBanda);
   document.querySelectorAll('[name=resultado]').forEach(x => x.addEventListener('change', verResultado));
-  verBanda(); verResultado();
+  document.getElementById('con_banda').addEventListener('change', verResultado);
+  verResultado();
 </script>
 {% endblock %}

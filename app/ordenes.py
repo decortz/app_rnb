@@ -6,13 +6,14 @@ from flask_login import current_user, login_required
 from sqlalchemy import func
 
 from . import db
-from .buscador import LIMITE, Busqueda, opciones_buscador
+from .buscador import LIMITE, Busqueda, llantas_con_diseno, opciones_buscador
 from .exportar import descargar_documento, exportar, filas_documento, filas_tabla
 from .models import (PLANTAS, RECHAZO_OBVIO, SERVICIOS, SERVICIOS_CON_BANDA, TIPOS_SERVICIO,
                      CatalogoFVU, CatalogoLlantas,
-                     CatalogoReencauche, Cliente, D1OrdenReencauche, D2OrdenProduccion, ahora, hoy)
+                     Cliente, D1OrdenReencauche, D2OrdenProduccion, ahora, hoy)
 from .permisos import (filtrar_planta, limitado_a_planta, puede, requiere,
                        verificar_planta)
+from .reencauche import rines, solicitables
 from .storage import guardar_archivo, guardar_firma
 
 bp = Blueprint("ordenes", __name__)
@@ -49,14 +50,6 @@ def clientes_activos():
     return Cliente.query.filter_by(activo=True).order_by(Cliente.nombre).all()
 
 
-def rines():
-    """El rin siempre sale del catálogo de reencauche."""
-    valores = db.session.query(CatalogoReencauche.rin).filter(CatalogoReencauche.rin.isnot(None)) \
-        .distinct().all()
-    return sorted({v[0].strip() for v in valores if v[0] and v[0].strip()},
-                  key=lambda r: (len(r), r))
-
-
 def marcas_y_medidas():
     """{marca: {medida: [diseños originales]}} desde catalogo_llantas."""
     resultado = {}
@@ -70,15 +63,6 @@ def marcas_y_medidas():
             if diseno and diseno.strip():
                 disenos.add(diseno.strip())
     return {m: {d: sorted(x) for d, x in sorted(v.items())} for m, v in sorted(resultado.items())}
-
-
-def bandas():
-    return CatalogoReencauche.query.order_by(CatalogoReencauche.marca, CatalogoReencauche.diseno,
-                                             CatalogoReencauche.referencia).all()
-
-
-def bandas_json():
-    return [{"id": b.id, "texto": str(b), "rin": (b.rin or "").strip()} for b in bandas()]
 
 
 def codigos_fvu():
@@ -278,9 +262,10 @@ def cargar_op(numero_op):
 
 
 def _catalogos_d2():
-    return dict(plantas=PLANTAS, marcas=marcas_y_medidas(), rines=rines(),
-                bandas=bandas_json(), codigos=codigos_fvu(), servicios_def=SERVICIOS,
-                con_banda=SERVICIOS_CON_BANDA)
+    marcas = marcas_y_medidas()
+    return dict(plantas=PLANTAS, marcas=marcas, rines=rines(),
+                solicitables=solicitables({m for x in marcas.values() for m in x}),
+                codigos=codigos_fvu(), servicios_def=SERVICIOS, con_banda=SERVICIOS_CON_BANDA)
 
 
 def _planta_heredada(d1, op=None):
@@ -317,10 +302,10 @@ def _validar_d2(d1, op_actual=None):
 
     catalogo = marcas_y_medidas()
     lista_rines = set(rines())
+    pedibles = solicitables({m for x in catalogo.values() for m in x})
     llantas, series = [], set()
     for i, r in enumerate(filas("ll", ["tipo", "serie", "marca", "medida", "diseno", "rin",
                                        "banda"]), 1):
-        banda = db.session.get(CatalogoReencauche, int(r["banda"])) if r["banda"].isdigit() else None
         if r["tipo"] not in servicios or not r["serie"]:
             errores.append(f"Llanta {i}: escriba la serie.")
             continue
@@ -335,9 +320,11 @@ def _validar_d2(d1, op_actual=None):
             errores.append(f"Llanta {i}: elija el rin.")
             continue
         lleva_banda = r["tipo"] in SERVICIOS_CON_BANDA
-        if lleva_banda and (not banda or (banda.rin and banda.rin.strip() != r["rin"])):
-            errores.append(f"Llanta {i}: elija una banda para rin {r['rin']}.")
+        opciones = dict(pedibles.get(f"{r['medida']}|{r['rin']}") or pedibles.get(r["rin"], []))
+        if lleva_banda and r["banda"] not in opciones:
+            errores.append(f"Llanta {i}: elija una banda para {r['medida']} rin {r['rin']}.")
             continue
+        marca_s, _, diseno_s = r["banda"].partition("|")
         serie = r["serie"].upper()
         if serie in series:
             errores.append(f"Llanta {i}: la serie {serie} está repetida.")
@@ -345,8 +332,9 @@ def _validar_d2(d1, op_actual=None):
         series.add(serie)
         llantas.append(dict(tipo_servicio=r["tipo"], serie=serie, marca=r["marca"],
                             medida=r["medida"], diseno_original=r["diseno"] or None, rin=r["rin"],
-                            banda_id=banda.id if lleva_banda else None,
-                            banda_solicitada=str(banda) if lleva_banda else None))
+                            banda_solicitada=opciones[r["banda"]] if lleva_banda else None,
+                            marca_solicitada=(marca_s or None) if lleva_banda else None,
+                            diseno_solicitado=diseno_s if lleva_banda else None))
     for t in servicios:
         n = sum(1 for d in llantas if d["tipo_servicio"] == t)
         if cantidades.get(t, -1) >= 0 and n != cantidades[t]:
@@ -405,7 +393,9 @@ def _valores_form(op=None):
         cab = {"sede": c.sede, "planta": c.planta, "distribuidor": c.distribuidor or "",
                "observaciones": c.observaciones or "", "firma_nombre": c.firma_nombre or ""}
         ll = [dict(tipo=x.tipo_servicio, serie=x.serie, marca=x.marca, medida=x.medida,
-                   diseno=x.diseno_original or "", rin=x.rin, banda=str(x.banda_id or ""))
+                   diseno=x.diseno_original or "", rin=x.rin,
+                   banda=f"{x.marca_solicitada or ''}|{x.diseno_solicitado}"
+                   if x.diseno_solicitado else "")
               for x in op.llantas]
         rz = [dict(serie=x.serie or "", codigo=x.codigo_rechazo, obs=x.observacion_llanta or "")
               for x in op.rechazos]
@@ -440,7 +430,8 @@ def d2_lista():
                          D2OrdenProduccion.cliente_id)
         q = b.fechas(q, D2OrdenProduccion.fecha)
         if b.banda:
-            q = q.filter(D2OrdenProduccion.banda_id == b.banda)
+            q = q.filter(D2OrdenProduccion.id.in_(
+                llantas_con_diseno(b.banda).with_entities(D2OrdenProduccion.id)))
         if b.texto:
             condicion = D2OrdenProduccion.serie.ilike(f"%{b.texto}%")
             n = b.numero("OP")

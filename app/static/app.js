@@ -134,9 +134,9 @@ function activarServicios(servicios, prepararFila) {
 }
 
 // Listas dependientes de la D2 (catalogo_llantas: {marca: {medida: [diseños]}}):
-// medida según la marca, diseño original según marca y medida, y banda según el rin
-// (catalogo_reencauche; las bandas sin rin sirven para todos). Algunos servicios no llevan banda.
-function listasLlanta(marcas, bandas) {
+// medida según la marca, diseño original según marca y medida, y diseño de banda según medida y rin
+// (catalogo_reencauche: {"medida|rin": [[valor, texto]]}; si la medida no está, los de ese rin). Algunos servicios no llevan banda.
+function listasLlanta(marcas, solicitables) {
   function opciones(select, valores, valor) {
     if (!select || select.type === 'hidden') return;
     select.innerHTML = '<option value="">—</option>';
@@ -155,7 +155,7 @@ function listasLlanta(marcas, bandas) {
   }
   function llenarBandas(tr, valor) {
     const rin = campo(tr, 'rin').value;
-    const lista = bandas.filter(b => rin && (!b.rin || b.rin === rin)).map(b => [b.id, b.texto]);
+    const lista = solicitables[campo(tr, 'medida').value + '|' + rin] || solicitables[rin] || [];
     opciones(campo(tr, 'banda'), lista, valor);
   }
   function prepararFila(tr) {
@@ -173,7 +173,9 @@ function listasLlanta(marcas, bandas) {
     if (!tr) return;
     if (e.target.name === 'll_marca[]') { llenarMedidas(tr, ''); llenarDisenos(tr, ''); }
     if (e.target.name === 'll_medida[]') llenarDisenos(tr, '');
-    if (e.target.name === 'll_rin[]') llenarBandas(tr, '');
+    // Al cambiar medida o rin se conserva la banda pedida si también sirve para la nueva medida
+    if (['ll_marca[]', 'll_medida[]', 'll_rin[]'].includes(e.target.name) && campo(tr, 'banda'))
+      llenarBandas(tr, campo(tr, 'banda').value);
   });
   return prepararFila;
 }
@@ -491,3 +493,53 @@ document.querySelectorAll('.estado').forEach(e => {
   new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1 && n !== panel) mejorarTodo(n); })))
     .observe(document.body, { childList: true, subtree: true });
 })();
+
+// Ficha de trabajo (D3): marca, producto, banda y ancho se filtran entre sí con las combinaciones
+// del catálogo de reencauche. Cuando queda una sola, se muestra su receta (nadie la digita).
+function combinarBandas(filas, inicial, pedido) {
+  const campos = { marca: 'f-marca', codigo_producto: 'f-producto', codigo_banda: 'f-banda', ancho: 'f-ancho' };
+  const textos = { marca: 'marca_texto', codigo_producto: 'producto_texto', codigo_banda: 'banda_texto', ancho: 'ancho_texto' };
+  const nombres = Object.keys(campos);
+  const sel = n => document.getElementById(campos[n]);
+  const estado = Object.fromEntries(nombres.map(n => [n, inicial[n] || '']));
+  const cumple = (f, sin) => nombres.every(n => n === sin || !estado[n] || f[n] === estado[n]);
+  const posibles = n => new Map(filas.filter(f => cumple(f, n)).map(f => [f[n], f[textos[n]]]));
+
+  function pintar() {
+    nombres.forEach(n => {
+      const s = sel(n);
+      s.innerHTML = '<option value="">—</option>';
+      posibles(n).forEach((texto, valor) => s.add(new Option(texto, valor)));
+      s.value = estado[n];
+    });
+    const f = estado.codigo_producto && estado.codigo_banda ? filas.find(x => cumple(x)) : null;
+    document.querySelectorAll('[data-receta]').forEach(x => {
+      x.value = !f ? '' : f[x.dataset.receta] === '' ? 'Sin dato en el catálogo' : f[x.dataset.receta];
+    });
+    document.getElementById('aviso-banda').hidden = !f || !pedido.diseno
+      || (f.producto_diseno === pedido.diseno && f.marca === pedido.marca);
+  }
+  // Lo que ya solo tiene una opción se llena solo
+  function completar(cambiado) {
+    let hubo = true;
+    while (hubo) {
+      hubo = false;
+      nombres.forEach(n => {
+        if (n === cambiado || estado[n]) return;
+        const p = [...posibles(n).keys()];
+        if (p.length === 1) { estado[n] = p[0]; hubo = true; }
+      });
+    }
+  }
+  nombres.forEach(n => sel(n).addEventListener('change', () => {
+    estado[n] = sel(n).value;
+    if (estado[n]) completar(n);
+    pintar();
+  }));
+  document.getElementById('limpiar-banda').addEventListener('click', () => {
+    nombres.forEach(n => estado[n] = '');
+    pintar();
+  });
+  if (nombres.some(n => estado[n])) completar();
+  pintar();
+}

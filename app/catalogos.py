@@ -7,7 +7,8 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from . import db
 from .exportar import exportar
-from .models import CatalogoFVU, CatalogoLlantas, CatalogoMateriales, CatalogoReencauche, Cliente
+from .models import (ESTADOS_REENCAUCHE, CatalogoFVU, CatalogoLlantas, CatalogoMateriales,
+                     CatalogoReencauche, Cliente)
 from .permisos import puede, requiere
 
 bp = Blueprint("catalogos", __name__, url_prefix="/catalogos")
@@ -19,12 +20,24 @@ CATALOGOS = {
                  "diseno": ("Diseño (labrado original)", "texto", False),
                  "dimension": ("Dimensión (ancho / alto, ej. 295/80)", "texto", False),
                  "rin": ("Rin", "texto", False)}, "catalogos_inventario"),
-    "reencauche": ("Catálogo de reencauche (bandas)", CatalogoReencauche,
-                   {"marca": ("Marca de la banda", "texto", True),
-                    "referencia": ("Referencia (código de la banda)", "texto", True),
-                    "diseno": ("Diseño (labrado)", "texto", False),
-                    "dimension": ("Dimensión (ancho / alto)", "texto", False),
-                    "rin": ("Rin (diámetro)", "texto", False)}, "catalogos_inventario"),
+    "reencauche": ("Catálogo de reencauche (bandas y productos)", CatalogoReencauche,
+                   {"estado": ("Estado (la app solo ofrece las confirmadas)", "estado", True),
+                    "codigo_producto": ("Código de producto terminado", "texto", False),
+                    "producto_diseno": ("Diseño del producto", "texto", False),
+                    "marca": ("Marca", "texto", False),
+                    "dimension": ("Dimensión (ej. 295/80R22.5)", "texto", False),
+                    "rin": ("Rin", "texto", False),
+                    "tamano": ("Tamaño de la receta (grande / pequeña)", "texto", False),
+                    "codigo_banda": ("Código de banda (materia prima)", "texto", False),
+                    "banda_diseno": ("Banda del proveedor", "texto", False),
+                    "ancho_banda": ("Ancho de banda (mm)", "numero", False),
+                    "peso_banda_kg": ("Peso de la banda (kg)", "numero", False),
+                    "valor_kg": ("Valor por kilo", "numero", False),
+                    "cojin_riven_kg": ("Cojín / Riven (kg)", "numero", False),
+                    "cordon_ralen_kg": ("Cordón / Ralen (kg)", "numero", False),
+                    "orbic_rimen_kg": ("Orbic / Rimen (kg)", "numero", False),
+                    "cemento_renit_kg": ("Cemento / Renit (kg)", "numero", False),
+                    "observacion": ("Observación", "texto", False)}, "catalogos_inventario"),
     "fvu": ("Catálogo FVU (códigos de rechazo)", CatalogoFVU,
             {"codigo": ("Código", "texto", True),
              "descripcion": ("Descripción", "texto", True),
@@ -39,6 +52,17 @@ CATALOGOS = {
                     "costo": ("Costo", "numero", False),
                     "lote": ("Lote", "texto", False)}, "catalogos_inventario"),
 }
+
+
+def validar_combinacion(datos):
+    """Una combinación confirmada necesita lo que usan la D2 y la ficha para ofrecerla."""
+    if not datos.get("codigo_producto") and not datos.get("codigo_banda"):
+        return ["escriba el código del producto, el de la banda o los dos."]
+    if datos.get("estado") != "confirmada":
+        return []
+    faltan = [c for c in ("codigo_producto", "producto_diseno", "dimension", "rin", "codigo_banda")
+              if not datos.get(c)]
+    return [f"una combinación confirmada necesita {', '.join(faltan)}."] if faltan else []
 
 
 def _config(clave):
@@ -57,7 +81,7 @@ def _pk(obj):
 def _error_bd(e):
     detalle = str(getattr(e, "orig", e)).splitlines()[0][:250]
     if "unique" in detalle.lower() or "duplicate" in detalle.lower():
-        return "Ya existe un registro con ese código o NIT."
+        return "Ya existe un registro con ese código, NIT o combinación de producto y banda."
     return f"La base de datos rechazó el registro: {detalle}"
 
 
@@ -116,7 +140,14 @@ def form(clave, rid=None):
             if campo == "codigo" and rid is not None and v != obj.codigo:
                 errores.append("El código no se puede cambiar; borre el registro y créelo de nuevo.")
                 continue
-            setattr(obj, campo, v if v != "" else None)
+            if tipo == "estado" and v not in ESTADOS_REENCAUCHE:
+                errores.append("Elija el estado.")
+                continue
+            vacio = None if modelo.__table__.c[campo].nullable else ""
+            setattr(obj, campo, v if v != "" else vacio)
+        if clave == "reencauche" and not errores:
+            errores = [e[0].upper() + e[1:] for e in
+                       validar_combinacion({c: getattr(obj, c) for c in campos})]
         if errores:
             for e in errores:
                 flash(e, "error")
@@ -131,7 +162,7 @@ def form(clave, rid=None):
                 db.session.rollback()
                 flash(_error_bd(e), "error")
     return render_template("catalogos/form.html", clave=clave, titulo=titulo, campos=campos,
-                           obj=obj, nuevo=rid is None)
+                           obj=obj, nuevo=rid is None, estados=ESTADOS_REENCAUCHE)
 
 
 @bp.route("/<clave>/borrar/<rid>", methods=["POST"])

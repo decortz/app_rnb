@@ -68,12 +68,25 @@ CREATE TABLE IF NOT EXISTS catalogo_materiales (
 -- Tabla: catalogo_reencauche
 CREATE TABLE IF NOT EXISTS catalogo_reencauche (
 	id SERIAL NOT NULL, 
-	marca VARCHAR(120) NOT NULL, 
-	referencia VARCHAR(120) NOT NULL, 
-	diseno VARCHAR(120), 
-	dimension VARCHAR(60), 
-	rin VARCHAR(20), 
-	PRIMARY KEY (id)
+	estado VARCHAR(20) NOT NULL, 
+	codigo_producto VARCHAR(60) DEFAULT '' NOT NULL, 
+	producto_diseno VARCHAR(120), 
+	marca VARCHAR(120), 
+	dimension VARCHAR(120), 
+	rin VARCHAR(120), 
+	tamano VARCHAR(120), 
+	codigo_banda VARCHAR(60) DEFAULT '' NOT NULL, 
+	banda_diseno VARCHAR(200), 
+	ancho_banda NUMERIC(12, 3), 
+	peso_banda_kg NUMERIC(12, 3), 
+	valor_kg NUMERIC(14, 3), 
+	cojin_riven_kg NUMERIC(12, 3), 
+	cordon_ralen_kg NUMERIC(12, 3), 
+	orbic_rimen_kg NUMERIC(12, 3), 
+	cemento_renit_kg NUMERIC(12, 3), 
+	observacion TEXT, 
+	PRIMARY KEY (id), 
+	CONSTRAINT catalogo_reencauche_combinacion UNIQUE (codigo_producto, codigo_banda)
 );
 
 -- Tabla: clientes
@@ -197,8 +210,9 @@ CREATE TABLE IF NOT EXISTS d2_orden_produccion (
 	medida VARCHAR(60), 
 	rin VARCHAR(20), 
 	diseno_original VARCHAR(120), 
-	banda_id INTEGER, 
 	banda_solicitada VARCHAR(200), 
+	marca_solicitada VARCHAR(120), 
+	diseno_solicitado VARCHAR(120), 
 	codigo_rechazo VARCHAR(30), 
 	observacion_llanta VARCHAR(250), 
 	estado VARCHAR(40) DEFAULT 'Recolectada' NOT NULL, 
@@ -211,8 +225,7 @@ CREATE TABLE IF NOT EXISTS d2_orden_produccion (
 	PRIMARY KEY (id), 
 	FOREIGN KEY(d1_id) REFERENCES d1_orden_reencauche (id), 
 	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
-	FOREIGN KEY(operador_id) REFERENCES usuarios (id), 
-	FOREIGN KEY(banda_id) REFERENCES catalogo_reencauche (id) ON DELETE SET NULL
+	FOREIGN KEY(operador_id) REFERENCES usuarios (id)
 );
 CREATE INDEX IF NOT EXISTS ix_d2_orden_produccion_numero_op ON d2_orden_produccion (numero_op);
 
@@ -229,18 +242,20 @@ CREATE TABLE IF NOT EXISTS d3_ficha_trabajo (
 	banda_solicitada VARCHAR(200), 
 	diseno_original VARCHAR(120), 
 	fecha_inicio TIMESTAMP WITHOUT TIME ZONE, 
-	codigo_producto VARCHAR(60) NOT NULL, 
 	dot VARCHAR(30) NOT NULL, 
 	serial VARCHAR(60) NOT NULL, 
-	banda_id INTEGER, 
+	codigo_producto VARCHAR(60), 
+	producto_diseno VARCHAR(120), 
+	producto_marca VARCHAR(120), 
 	banda_codigo VARCHAR(120), 
+	banda_diseno VARCHAR(200), 
 	ancho_banda VARCHAR(60), 
 	peso_banda NUMERIC(8, 3), 
+	cojin_riven_kg NUMERIC(8, 3), 
+	cordon_ralen_kg NUMERIC(8, 3), 
+	orbic_rimen_kg NUMERIC(8, 3), 
+	cemento_renit_kg NUMERIC(8, 3), 
 	lote_banda VARCHAR(60), 
-	caucho_kg NUMERIC(8, 3), 
-	goma_kg NUMERIC(8, 3), 
-	cemento_kg NUMERIC(8, 3), 
-	disolvente_kg NUMERIC(8, 3), 
 	parches JSONB, 
 	resultado VARCHAR(20) NOT NULL, 
 	codigo_fvu VARCHAR(30), 
@@ -251,7 +266,6 @@ CREATE TABLE IF NOT EXISTS d3_ficha_trabajo (
 	UNIQUE (d2_id), 
 	FOREIGN KEY(d2_id) REFERENCES d2_orden_produccion (id), 
 	FOREIGN KEY(cliente_id) REFERENCES clientes (id), 
-	FOREIGN KEY(banda_id) REFERENCES catalogo_reencauche (id) ON DELETE SET NULL, 
 	FOREIGN KEY(supervisor_id) REFERENCES usuarios (id)
 );
 

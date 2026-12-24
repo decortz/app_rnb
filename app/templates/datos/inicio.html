@@ -49,6 +49,7 @@
     <tr><td><b>{{ nombre }}</b></td>
       <td><small>{{ (columnas_clientes if k == 'clientes' else catalogos[k][2].keys()|list)|join('; ') }}</small></td>
       <td><small>{% if k == 'fvu' %}Agrega los códigos nuevos y actualiza los que ya existen.
+        {% elif k == 'reencauche' %}Una fila por cada banda que puede llevar un producto. Agrega las combinaciones nuevas y actualiza las que ya existen.
         {% elif k == 'clientes' %}Una fila por sede. Las filas con el mismo NIT son un solo cliente; si el NIT ya existe, actualiza sus datos y agrega las sedes nuevas.
         {% else %}Agrega las filas; omite las que ya existen idénticas.{% endif %}</small></td>
       <td><a class="boton sec" href="{{ url_for('datos.plantilla', clave=k) }}">Plantilla</a></td></tr>
