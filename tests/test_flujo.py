@@ -1,6 +1,7 @@
 """Prueba del flujo de la Fase 1 con una base SQLite temporal.
 Ejecutar: pytest -q
 """
+import csv
 import io
 import os
 import re
@@ -25,6 +26,9 @@ def app(tmp_path, monkeypatch):
     yield app
 
 
+DUITAMA = {"planta": "Duitama (Duitama)"}
+
+
 def entrar(c, email="admin@test.com", pwd="clave12345"):
     c.get("/logout")
     r = c.post("/login", data={"email": email, "password": pwd}, follow_redirects=True)
@@ -42,6 +46,10 @@ def estados(app):
     from app.models import D2OrdenProduccion
     with app.app_context():
         return {ll.serie: ll.estado for ll in D2OrdenProduccion.query.all()}
+
+
+def leer_csv(r):
+    return list(csv.DictReader(io.StringIO(r.get_data(as_text=True).lstrip("\ufeff")), delimiter=";"))
 
 
 def etapa(c, **filtros):
@@ -85,9 +93,9 @@ def test_flujo_completo(app):
     assert c.get("/catalogos/reencauche?formato=xlsx").status_code == 200
 
     # Usuarios
-    for email, rol, extra in [("rtc@t.com", "rtc", {}), ("op@t.com", "operador_logistico", {}),
-                              ("sup@t.com", "supervisor_planta", {}),
-                              ("aux@t.com", "auxiliar_administrativo", {}),
+    for email, rol, extra in [("rtc@t.com", "rtc", {}), ("op@t.com", "operador_logistico", DUITAMA),
+                              ("sup@t.com", "supervisor_planta", DUITAMA),
+                              ("aux@t.com", "auxiliar_administrativo", DUITAMA),
                               ("coord@t.com", "coordinador_logistico", {}),
                               ("cli@t.com", "cliente", {"cliente_id": "1"}),
                               ("cli2@t.com", "cliente", {"cliente_id": "2"})]:
@@ -98,24 +106,25 @@ def test_flujo_completo(app):
 
     # D1 por el RTC
     entrar(c, "rtc@t.com")
-    r = c.post("/d1/nueva", data={"cliente_id": "1", "sede": "Patio Norte",
+    r = c.post("/d1/nueva", data={"cliente_id": "1", "sede": "Patio Norte", **DUITAMA,
                                   "item_rin[]": ["22.5"], "item_cantidad[]": ["3"]},
                follow_redirects=True)
     assert "OR-00001" in r.get_data(as_text=True)
     r = c.post("/d1/nueva", data={"cliente_id": "1", "sede": "Otra",
                                   "item_rin[]": ["17"], "item_cantidad[]": ["1"]})
     assert "no corresponde" in r.get_data(as_text=True)
+    assert "Seleccione la planta" in r.get_data(as_text=True)
 
     # D2 por el operador logístico: 2 llantas + 1 rechazo obvio
     entrar(c, "op@t.com")
-    base = {"sede": "Patio Norte", "planta": "Duitama (Duitama)",
+    base = {"sede": "Patio Norte", "planta": "Cali (Cali)",  # se ignora: la planta sale de la D1
             "servicio": ["Reencauche", "PAT"], "cant_reencauche": "2", "cant_pat": "1",
             "ll_tipo[]": ["Reencauche", "Reencauche", "PAT"], "ll_serie[]": ["a100", "A200", "p1"],
             "ll_marca[]": ["Michelin"] * 3, "ll_medida[]": ["295/80"] * 3,
             "ll_diseno[]": ["XZE"] * 3, "ll_rin[]": ["22.5"] * 3, "ll_banda[]": ["1", "1", ""],
             "rz_serie[]": ["x9"], "rz_codigo[]": ["R01"], "rz_obs[]": ["Corte"],
             "firma_nombre": "Juan", "firma_data": PNG}
-    for malo, texto in [({"planta": "Bogotá"}, "planta"), ({"cant_reencauche": "3"}, "indicó 3"),
+    for malo, texto in [({"cant_reencauche": "3"}, "indicó 3"),
                         ({"ll_serie[]": ["A1", "a1", "P1"]}, "repetida"),
                         ({"ll_medida[]": ["11R22.5"] * 3}, "marca y medida"),
                         ({"ll_diseno[]": ["", "XZE", "XZE"]}, "diseño original"),
@@ -129,6 +138,7 @@ def test_flujo_completo(app):
                             "X9": "Rechazo obvio"}
     with app.app_context():
         from app.models import D2OrdenProduccion
+        assert {x.planta for x in D2OrdenProduccion.query} == {"Duitama (Duitama)"}
         pat = D2OrdenProduccion.query.filter_by(serie="P1").one()
         assert (pat.tipo_servicio, pat.banda_id, pat.banda_solicitada, pat.diseno_original) == \
             ("PAT", None, None, "XZE")
@@ -209,7 +219,23 @@ def test_flujo_completo(app):
     # Listados y exportaciones
     entrar(c)
     r = c.get("/d4/1?formato=csv")
-    assert "llantas_serie" in r.get_data(as_text=True) and "A100" in r.get_data(as_text=True)
+    fila, = leer_csv(r)
+    esperado = {"tipo_documento": "Factura", "numero_factura": "FE-10", "precio_llanta": "350000",
+                "cliente_nit": "900123", "orden_reencauche": "OR-00001", "or_llantas_por_rin": "3 x 22.5",
+                "orden_produccion": "OP-00001", "planta": "Duitama (Duitama)", "serie": "A100",
+                "marca_carcasa": "Michelin", "ficha_trabajo": "FT-00001", "codigo_producto": "PT-1",
+                "dot": "1234", "resultado": "Finalizada", "remision": "RM-00001", "recibido_por": "Ana",
+                "banda_codigo": "B-01", "banda_diseno": "XDE", "banda_ancho": "230", "goma_kg": "",
+                "parche_P-20": "2"}
+    assert {k: fila[k] for k in esperado} == esperado
+    assert float(fila["banda_kg"].replace(",", ".")) == 8.5 and "." not in fila["banda_kg"]
+    rechazo, = leer_csv(c.get("/d5/1?formato=csv"))
+    assert (rechazo["tipo_documento"], rechazo["codigo_fvu"], rechazo["descripcion_fvu"],
+            rechazo["serie"], rechazo["precio_llanta"]) == \
+        ("Documento de rechazo", "R01", "Carcasa dañada", "A200", "")
+    assert list(rechazo) == list(fila)  # mismas columnas en los dos documentos
+    xlsx = c.get("/d4/1?formato=xlsx")
+    assert xlsx.status_code == 200 and xlsx.data[:2] == b"PK"
     assert "A200" in c.get("/d2/1?formato=csv").get_data(as_text=True)
     assert c.get("/d1/1?formato=xlsx").status_code == 200
     # Varios documentos: Excel con una hoja por documento; CSV en un ZIP
@@ -375,3 +401,105 @@ def test_subir_catalogos_csv(app):
     entrar(c, "rtc@t.com")
     assert c.post("/datos/subir", data={"catalogo": "llantas"}).status_code == 403
     assert "Subir catálogos" not in c.get("/datos/").get_data(as_text=True)
+
+
+def nuevo_usuario(c, email, rol, **extra):
+    return c.post("/usuarios/nuevo", data={"nombre": email.split("@")[0], "email": email, "rol": rol,
+                                           "password": "clave12345", "activo": "on", **extra},
+                  follow_redirects=True).get_data(as_text=True)
+
+
+def test_documentos_por_planta(app):
+    """Los roles de planta exigen planta y solo ven lo suyo, en todos los documentos."""
+    from app import db
+    from app.models import (PLANTAS, Cliente, D1OrdenReencauche, D2OrdenProduccion, D3FichaTrabajo,
+                            D4Factura, D5DocumentoRechazo, D6Remision, Usuario, hoy)
+    assert "Sabaneta (Medellín)" in PLANTAS and "Medellín (Medellín)" not in PLANTAS
+    c = app.test_client()
+    entrar(c)
+    with app.app_context():
+        db.session.add(Cliente(id=1, nit="1", nombre="ABC", sedes=[{"nombre": "Patio"}]))
+        db.session.commit()
+    for rol in ("operador_logistico", "supervisor_planta", "auxiliar_administrativo"):
+        assert "debe estar asignado a una planta" in nuevo_usuario(c, "x@t.com", rol)
+        assert "Usuario guardado" in nuevo_usuario(c, f"{rol}@t.com", rol, planta="Cali (Cali)",
+                                                   cliente_id="1")
+    nuevo_usuario(c, "coord@t.com", "coordinador_logistico", planta="Cali (Cali)", cliente_id="1")
+    nuevo_usuario(c, "cli@t.com", "cliente", planta="Cali (Cali)", cliente_id="1")
+    with app.app_context():
+        datos = {u.rol: (u.planta, u.cliente_id) for u in Usuario.query}
+        assert datos["supervisor_planta"] == ("Cali (Cali)", None)
+        assert datos["coordinador_logistico"] == (None, None)
+        assert datos["cliente"] == (None, 1)
+
+        # Orden 1 en Cali, orden 2 en Duitama, y la 3 es vieja: sin planta ni orden de producción
+        for n, planta in ((1, "Cali (Cali)"), (2, "Duitama (Duitama)"), (3, None)):
+            db.session.add(D1OrdenReencauche(id=n, rtc_id=1, cliente_id=1, sede="Patio", planta=planta,
+                                             cantidad_llantas=1, llantas_por_rin=[]))
+            db.session.flush()
+            if not planta:
+                continue
+            for k, estado in enumerate(("Finalizada", "Ingresó a producción")):
+                i = n * 10 + k
+                db.session.add(D2OrdenProduccion(
+                    id=i, numero_op=n, d1_id=n, cliente_id=1, sede="Patio", planta=planta, operador_id=1,
+                    serie=f"S{i}", tipo_servicio="Reencauche", estado=estado))
+            db.session.flush()
+            db.session.add(D3FichaTrabajo(id=n, d2_id=n * 10, numero_op=n, cliente_id=1, serie=f"S{n}0",
+                                          codigo_producto="P", dot="1", serial="1",
+                                          resultado="Finalizada", supervisor_id=1))
+            comun = dict(id=n, numero_op=n, cliente_id=1, creado_por_id=1,
+                         llantas=[{"d2_id": n * 10, "d3_id": n, "serie": f"S{n}0"}])
+            db.session.add(D4Factura(**comun, numero_factura=f"FE-{n}", fecha_factura=hoy()))
+            db.session.add(D5DocumentoRechazo(**comun))
+            db.session.add(D6Remision(**comun))
+        db.session.commit()
+
+    propias = {"operador_logistico": ["/d1/1", "/d2/1", "/d3/1", "/d4/1", "/d5/1", "/d6/1"],
+               "supervisor_planta": ["/d2/1", "/d3/1", "/d3/nueva/11"],
+               "auxiliar_administrativo": ["/d2/1", "/d3/1", "/d4/1", "/d5/1", "/d6/1", "/d4/nuevo?op=1"]}
+    for rol, urls in propias.items():
+        entrar(c, f"{rol}@t.com")
+        for url in urls:
+            ajena = url.replace("11", "21") if "11" in url else url.replace("1", "2")
+            assert c.get(url).status_code == 200, (rol, url)
+            assert c.get(ajena).status_code == 403, (rol, ajena)
+        assert c.get("/").status_code == 200
+        assert "S10" in etapa(c, serie="S") and "S20" not in etapa(c, serie="S")
+        dia = hoy().isoformat()
+        for url in ("/d2", "/d3/"):
+            html = c.get(f"{url}?desde={dia}&formato=csv").get_data(as_text=True)
+            assert "S10" in html and "S20" not in html, (rol, url)
+        r = c.post("/datos/exportar", data={"doc": ["d2"], "formato": "csv"})
+        assert {f["planta"] for f in leer_csv(r)} == {"Cali (Cali)"}
+    # Colas de pendientes y listados de factura, rechazo y remisión (auxiliar administrativo)
+    for t in ("d4", "d5", "d6"):
+        html = c.get(f"/{t}/?cliente=1").get_data(as_text=True)
+        assert "OP-00001" in html and "OP-00002" not in html, t
+        assert {f["serie" if t != "d6" else "llantas"].count("S20")
+                for f in leer_csv(c.get(f"/{t}/?cliente=1&formato=csv"))} == {0}
+    entrar(c, "operador_logistico@t.com")
+    assert c.get("/d2/nueva?d1=2").status_code == 403
+    assert c.post("/d6/2/entregar").status_code == 403
+    assert c.post("/d2/2/movimiento").status_code == 403
+    assert "OR-00003" not in c.get("/d2").get_data(as_text=True)
+
+    # La orden vieja sin planta la asigna el coordinador; con llantas en planta ya no se cambia
+    assert c.post("/d1/3/planta", data={"planta": "Cali (Cali)"}).status_code == 403
+    entrar(c, "coord@t.com")
+    assert "Asignar la planta" in c.get("/d1/3").get_data(as_text=True)
+    c.post("/d1/3/planta", data={"planta": "Cali (Cali)"})
+    r = c.post("/d1/1/planta", data={"planta": "Duitama (Duitama)"}, follow_redirects=True)
+    assert "No se puede cambiar" in r.get_data(as_text=True)
+    entrar(c, "operador_logistico@t.com")
+    assert "OR-00003" in c.get("/d2").get_data(as_text=True)
+
+    # Un usuario anterior al cambio, sin planta: no ve nada y la app avisa
+    with app.app_context():
+        Usuario.query.filter_by(rol="operador_logistico").one().planta = None
+        db.session.commit()
+    assert "no tiene planta asignada" in c.get("/").get_data(as_text=True)
+    assert c.get("/d2/1").status_code == 403 and etapa(c, serie="S") == {}
+    entrar(c)
+    assert "sin planta asignada" in c.get("/").get_data(as_text=True)
+    assert "Sin planta asignada" in c.get("/usuarios").get_data(as_text=True)

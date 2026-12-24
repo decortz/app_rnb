@@ -18,11 +18,13 @@
 </section>
 {% endif %}
 
+{% if sin_planta %}<div class="aviso alerta">🏭 Sin planta asignada, no pueden ver documentos: {% for u in sin_planta %}<a href="{{ url_for('auth.usuario_form', uid=u.id) }}">{{ u.nombre }}</a>{% if not loop.last %}, {% endif %}{% endfor %}.</div>{% endif %}
+
 <div class="scroll"><table>
-  <tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Cliente</th><th>Activo</th><th></th></tr>
+  <tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Cliente / planta</th><th>Activo</th><th></th></tr>
   {% for u in usuarios %}
   <tr class="{{ '' if u.activo else 'inactivo' }}"><td>{{ u.nombre }}</td><td>{{ u.email }}</td><td>{{ u.rol_nombre }}{% if es_propietario(u) %} · <b>Propietario</b>{% endif %}</td>
-      <td>{{ u.cliente.nombre if u.cliente else '' }}</td><td>{{ 'Sí' if u.activo else 'No' }}</td>
+      <td>{{ u.cliente.nombre if u.cliente else (u.planta or '') }}</td><td>{{ 'Sí' if u.activo else 'No' }}</td>
       <td>{% if not es_propietario(u) or es_propietario(current_user) %}<a href="{{ url_for('auth.usuario_form', uid=u.id) }}">Editar</a>{% endif %}</td></tr>
   {% endfor %}
 </table></div>

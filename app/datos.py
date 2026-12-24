@@ -18,11 +18,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import db
 from .catalogos import CATALOGOS
+from .erp import filas_erp
 from .exportar import exportar_varios, filas_tabla
 from .models import (CatalogoFVU, CatalogoLlantas, CatalogoReencauche, Cliente,
                      D1OrdenReencauche, D2OrdenProduccion, D3FichaTrabajo, D4Factura,
                      D5DocumentoRechazo, D6Remision)
-from .permisos import puede
+from .permisos import filtrar_planta, puede
 
 bp = Blueprint("datos", __name__, url_prefix="/datos")
 
@@ -76,7 +77,7 @@ def _dia(v):
 
 def _filtrar(clave, filtros):
     nombre, modelo, campo_fecha, _ = DOCUMENTOS[clave]
-    q = modelo.query
+    q = filtrar_planta(modelo.query, modelo)
     if filtros["cliente"]:
         q = q.filter(modelo.cliente_id == filtros["cliente"])
     col = getattr(modelo, campo_fecha)
@@ -137,8 +138,13 @@ def exportar_docs():
     if filtros["desde"] and filtros["hasta"] and filtros["desde"] > filtros["hasta"]:
         flash("La fecha 'desde' es posterior a 'hasta'.", "error")
         return redirect(url_for("datos.inicio"))
-    hojas = {TABLAS[k]: filas_tabla(_filtrar(k, filtros)) for k in elegidos}
     formato = "xlsx" if f.get("formato") == "xlsx" else "csv"
+    hojas = {}
+    for k in elegidos:
+        registros = _filtrar(k, filtros)
+        # Factura y rechazo salen completos para el ERP: una fila por llanta con sus documentos
+        hojas[TABLAS[k]] = filas_erp(registros, formato) if k in ("d4", "d5") \
+            else filas_tabla(registros)
     return exportar_varios(hojas, "renoapp_documentos", formato)
 
 

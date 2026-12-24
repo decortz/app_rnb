@@ -11,11 +11,19 @@
       {% for k, v in ROLES.items() %}<option value="{{ k }}" {% if u.rol == k %}selected{% endif %}>{{ v }}</option>{% endfor %}
     </select>
   </label>
+  <div id="campo-cliente">
 {% if not clientes %}<div class="aviso error">No hay clientes creados (se necesitan para usuarios con rol Cliente). {% if puede('catalogos') %}<a href="{{ url_for('catalogos.cliente_form') }}">Crear el primer cliente con sus sedes</a>.{% else %}Pida al administrador que los cree.{% endif %}</div>{% endif %}
-  <label id="campo-cliente">Cliente (solo para rol Cliente)
+  <label>Cliente *
     <select name="cliente_id">
       <option value="">—</option>
       {% for c in clientes %}<option value="{{ c.id }}" {% if u.cliente_id == c.id %}selected{% endif %}>{{ c }}</option>{% endfor %}
+    </select>
+  </label>
+  </div>
+  <label id="campo-planta">Planta * <small>(solo verá los documentos de esta planta)</small>
+    <select name="planta">
+      <option value="">—</option>
+      {% for p in plantas %}<option {% if u.planta == p %}selected{% endif %}>{{ p }}</option>{% endfor %}
     </select>
   </label>
   <label>Contraseña {% if u.id %}(dejar vacío para no cambiarla; si la cambia, la persona deberá elegir una nueva al entrar){% endif %}
@@ -23,4 +31,16 @@
   <label class="check"><input type="checkbox" name="activo" {% if u.activo != false %}checked{% endif %}> Activo</label>
   <button>Guardar</button>
 </form>
+{% endblock %}
+{% block scripts %}
+<script>
+  // El cliente solo se pide para el rol Cliente, y la planta para los roles que trabajan en una
+  const rolesPlanta = {{ roles_planta|tojson }}, rol = document.getElementById('rol');
+  function camposDelRol() {
+    document.getElementById('campo-cliente').hidden = rol.value !== 'cliente';
+    document.getElementById('campo-planta').hidden = !rolesPlanta.includes(rol.value);
+  }
+  rol.addEventListener('change', camposDelRol);
+  camposDelRol();
+</script>
 {% endblock %}

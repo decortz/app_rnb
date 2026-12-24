@@ -1,6 +1,7 @@
 """Estado de llantas: buscador con línea de tiempo.
 
-Cualquier usuario puede consultarlo; un cliente solo ve sus llantas.
+Cualquier usuario puede consultarlo; un cliente solo ve sus llantas, y los usuarios asignados a
+una planta, las de esa planta.
 Las etapas salen del estado de la llanta en la D2 y de los documentos que la incluyen
 (D3 ficha, D4 factura, D5 documento de rechazo, D6 remisión).
 """
@@ -10,6 +11,7 @@ from flask_login import current_user, login_required
 from . import db
 from .models import (RECHAZO_OBVIO, D2OrdenProduccion, D3FichaTrabajo, D4Factura,
                      D5DocumentoRechazo, D6Remision)
+from .permisos import filtrar_planta
 
 bp = Blueprint("estado", __name__, url_prefix="/estado")
 
@@ -96,7 +98,7 @@ def buscar():
     activa = any(filtros.values())
     resultados, errores = [], []
     if activa:
-        q = D2OrdenProduccion.query
+        q = filtrar_planta(D2OrdenProduccion.query, D2OrdenProduccion)
         if current_user.rol == "cliente":  # un cliente solo ve sus llantas
             q = q.filter(D2OrdenProduccion.cliente_id == (current_user.cliente_id or -1))
         if filtros["op"]:

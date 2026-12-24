@@ -23,7 +23,10 @@ Tecnología: Python (Flask), PostgreSQL en Supabase, despliegue en Railway.
   cliente la busca por serie o por número de orden), `d3_ficha_trabajo` (una por llanta),
   `d4_factura`, `d5_documento_rechazo` y `d6_remision` (sus llantas se guardan dentro del
   documento, copiadas de D2 y D3).
-- Plantas: lista fija (Zona Franca (Cota), Tubará (Barranquilla), Duitama, Cali, Medellín).
+- Plantas: lista fija (Zona Franca (Cota), Tubará (Barranquilla), Duitama, Cali,
+  Sabaneta (Medellín)). Se elige en la D1 y la D2 la hereda. Los roles Supervisor de planta,
+  Operador logístico y Auxiliar administrativo deben tener una planta asignada y solo ven los
+  documentos de esa planta. El rol Cliente es el único que se asigna a un cliente.
 
 **Qué sale de dónde:**
 - Marca y medida de la llanta: `catalogo_llantas` (la medida se filtra por marca).
@@ -43,9 +46,14 @@ El PAT (garantía) se registra en la D2 pero no pasa por ficha de trabajo.
 - Exportar: se eligen los documentos (D1 a D6) y se filtran por cliente, marca de la carcasa,
   diseño de banda y fechas. Excel con una hoja por documento, o ZIP con un CSV por documento.
   Cada documento abierto tiene además su botón "⬇ CSV" (D4, D5 y D6: una fila por llanta).
+- Factura y documento de rechazo: su archivo es el que se sube al ERP. Trae una fila por llanta con
+  los datos de todos sus documentos y la materia prima usada. Las columnas se definen en `app/erp.py`.
 - Subir por CSV: catálogos (rol Costos e inventarios y administrador) y clientes con sus sedes
   (solo administrador). Cada catálogo tiene su plantilla. Si una fila tiene error, no se guarda
   nada y la app indica qué fila corregir.
+
+**Cambios de datos en una base que ya está en uso:** se corren a mano en Supabase los archivos de
+`docs/sql/cambios/`, en orden de fecha. No borran datos (`esquema_supabase.sql` sí los borra).
 
 **Siguientes fases:** D7 inventarios y costos, reportes.
 

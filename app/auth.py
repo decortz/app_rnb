@@ -4,7 +4,7 @@ from flask import Blueprint, abort, flash, redirect, render_template, request, u
 from flask_login import current_user, login_required, login_user, logout_user
 
 from . import db
-from .models import ROLES, Cliente, Usuario, ahora
+from .models import PLANTAS, ROLES, ROLES_PLANTA, Cliente, Usuario, ahora
 from .permisos import requiere
 
 bp = Blueprint("auth", __name__)
@@ -81,12 +81,19 @@ def usuarios():
     todos = Usuario.query.order_by(Usuario.nombre).all()
     solicitudes = sorted((u for u in todos if u.solicitud_clave), key=lambda u: u.solicitud_clave)
     return render_template("usuarios/lista.html", es_propietario=es_propietario,
-                           usuarios=todos, solicitudes=solicitudes)
+                           usuarios=todos, solicitudes=solicitudes,
+                           sin_planta=usuarios_sin_planta())
 
 
 def solicitudes_pendientes():
     """Cantidad de solicitudes de contraseña, para el aviso del menú."""
     return Usuario.query.filter(Usuario.solicitud_clave.isnot(None)).count()
+
+
+def usuarios_sin_planta():
+    """Usuarios activos que deben tener planta y no la tienen: no ven ningún documento."""
+    return Usuario.query.filter(Usuario.rol.in_(ROLES_PLANTA), Usuario.activo.is_(True),
+                                Usuario.planta.is_(None)).order_by(Usuario.nombre).all()
 
 
 @bp.route("/usuarios/nuevo", methods=["GET", "POST"])
@@ -112,6 +119,8 @@ def usuario_form(uid=None):
             flash("Rol no válido.", "error")
         elif f["rol"] == "cliente" and not f.get("cliente_id"):
             flash("Un usuario cliente debe estar asociado a un cliente.", "error")
+        elif f["rol"] in ROLES_PLANTA and f.get("planta") not in PLANTAS:
+            flash(f"Un usuario {ROLES[f['rol']]} debe estar asignado a una planta.", "error")
         elif not uid and len(f.get("password", "")) < 8:
             flash("La contraseña debe tener al menos 8 caracteres.", "error")
         else:
@@ -119,6 +128,7 @@ def usuario_form(uid=None):
             u.email = email
             u.rol = f["rol"]
             u.cliente_id = int(f["cliente_id"]) if f["rol"] == "cliente" else None
+            u.planta = f["planta"] if f["rol"] in ROLES_PLANTA else None
             u.activo = "activo" in f
             if f.get("password"):
                 u.set_password(f["password"])
@@ -131,4 +141,5 @@ def usuario_form(uid=None):
             flash("Usuario guardado.", "ok")
             return redirect(url_for("auth.usuarios"))
     clientes = Cliente.query.filter_by(activo=True).order_by(Cliente.nombre).all()
-    return render_template("usuarios/form.html", u=u, clientes=clientes)
+    return render_template("usuarios/form.html", u=u, clientes=clientes, plantas=PLANTAS,
+                           roles_planta=sorted(ROLES_PLANTA))

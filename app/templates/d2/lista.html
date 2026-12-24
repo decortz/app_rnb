@@ -10,13 +10,13 @@
   <h2>Órdenes de reencauche abiertas ({{ abiertas|length }})</h2>
   <p class="sub">Elija la orden de reencauche para registrar la recolección en el patio del cliente.</p>
   <div class="scroll"><table>
-    <tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Sede</th><th>Llantas</th><th>Por rin</th><th></th></tr>
+    <tr><th>N°</th><th>Fecha</th><th>Cliente</th><th>Sede</th><th>Planta</th><th>Llantas</th><th>Por rin</th><th></th></tr>
     {% for o in abiertas %}
     <tr><td>{{ o.consecutivo }}</td><td>{{ o.fecha.strftime('%Y-%m-%d') }}</td><td>{{ o.cliente.nombre }}</td>
-      <td>{{ o.sede or '' }}</td><td>{{ o.cantidad_llantas }}</td>
+      <td>{{ o.sede or '' }}</td><td>{{ o.planta or 'Sin asignar' }}</td><td>{{ o.cantidad_llantas }}</td>
       <td>{% for it in o.llantas_por_rin %}{{ it.cantidad }} × {{ it.rin }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
       <td><a class="boton" href="{{ url_for('ordenes.d2_nueva', d1=o.id) }}">Crear orden de producción</a></td></tr>
-    {% else %}<tr><td colspan="7" class="vacio">No hay órdenes de reencauche pendientes.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="8" class="vacio">No hay órdenes de reencauche pendientes.</td></tr>{% endfor %}
   </table></div>
 </section>
 {% endif %}

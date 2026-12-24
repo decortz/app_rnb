@@ -16,6 +16,9 @@
   {% endif %}
   <label>Sede / patio (opcional)
     <select name="sede" id="sede" data-valor="{{ request.form.sede or '' }}"><option value="">—</option></select></label>
+  <label>Planta *
+    <select name="planta" id="planta" required><option value="">—</option>
+      {% for p in plantas %}<option {% if request.form.planta == p %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
 
   <h2>Llantas por rin</h2>
   {% if not rines %}<div class="aviso error">El catálogo de reencauche no tiene rines. Cárguelo en Catálogos o en Supabase.</div>{% endif %}
